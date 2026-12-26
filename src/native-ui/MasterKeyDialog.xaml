@@ -1,0 +1,22 @@
+<ContentDialog
+    x:Class="ModelProviderSwitch.NativeUi.MasterKeyDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    Title="修改本地网关主口令"
+    PrimaryButtonText="保存（预览）" CloseButtonText="取消"
+    DefaultButton="Primary" PrimaryButtonClick="OnPrimaryButtonClick">
+    <StackPanel Spacing="16" MinWidth="420">
+        <TextBlock x:Name="DescriptionText" Text="界面预览：不会读取或更新 Windows 加密存储中的主口令。"
+                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <PasswordBox x:Name="FirstPassword" Header="新口令" PasswordRevealMode="Hidden"
+                     PlaceholderText="请输入新的本地网关主口令" />
+        <PasswordBox x:Name="SecondPassword" Header="确认口令" PasswordRevealMode="Hidden"
+                     PlaceholderText="请再次输入以确认" />
+        <TextBlock x:Name="HelpText" Text="正式接入后，需在 Claude Code 中填写相同口令并完全重启应用。"
+                   Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <InfoBar x:Name="Validation" IsOpen="False" IsClosable="False"
+                 Severity="Error" Title="无法更新主口令" />
+    </StackPanel>
+</ContentDialog>

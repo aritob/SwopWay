@@ -1,0 +1,15 @@
+/runtime/
+/build/
+/LiteGateway.exe
+/config/config.thin.yaml
+/config/backups/
+__pycache__/
+*.py[cod]
+*.dpapi
+*.pending
+*.log
+/src/native-ui/bin/
+/src/native-ui/obj/
+/src/native-ui/publish/
+/dist/
+/docs/

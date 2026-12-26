@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>ModelProviderSwitch.NativeUi</RootNamespace>
+    <AssemblyName>LiteGateway.NativeUi</AssemblyName>
+    <Product>Lite Gateway for AI Agent</Product>
+    <AssemblyTitle>Lite Gateway for AI Agent</AssemblyTitle>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <_RepoVersionFile>$(MSBuildThisFileDirectory)..\..\VERSION</_RepoVersionFile>
+    <_RepoVersion Condition="Exists('$(_RepoVersionFile)')">$([System.IO.File]::ReadAllText('$(_RepoVersionFile)').Trim())</_RepoVersion>
+    <Version Condition="'$(Version)' == '' And '$(_RepoVersion)' != ''">$(_RepoVersion)</Version>
+    <InformationalVersion Condition="'$(InformationalVersion)' == '' And '$(_RepoVersion)' != ''">$(_RepoVersion)</InformationalVersion>
+    <AssemblyVersion Condition="'$(AssemblyVersion)' == '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(_RepoVersion)', '^\d+\.\d+$'))">$(_RepoVersion).0.0</AssemblyVersion>
+    <AssemblyVersion Condition="'$(AssemblyVersion)' == '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(_RepoVersion)', '^\d+\.\d+\.\d+$'))">$(_RepoVersion).0</AssemblyVersion>
+    <FileVersion Condition="'$(FileVersion)' == '' And '$(AssemblyVersion)' != ''">$(AssemblyVersion)</FileVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\tray\app.ico</ApplicationIcon>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+    <Content Include="..\tray\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\claude-icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\codex-icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+  <Target Name="PublishNativeXamlResources" AfterTargets="Publish">
+    <Error Condition="!Exists('$(TargetDir)MainWindow.xbf') Or !Exists('$(TargetDir)HomeView.xbf') Or !Exists('$(TargetDir)$(AssemblyName).pri')"
+           Text="Compiled application XAML/PRI resources are missing." />
+    <ItemGroup>
+      <_NativeXamlArtifacts Include="$(TargetDir)**\*.xbf;$(TargetDir)$(AssemblyName).pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_NativeXamlArtifacts)"
+          DestinationFiles="@(_NativeXamlArtifacts->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

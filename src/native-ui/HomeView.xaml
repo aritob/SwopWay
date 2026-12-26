@@ -1,0 +1,406 @@
+<UserControl
+    x:Class="ModelProviderSwitch.NativeUi.HomeView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+        <StackPanel Padding="32,20,32,24" Spacing="12" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="4">
+                <TextBlock Text="主页" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock
+                    Text="查看并管理本地 Claude Code 与 Codex 网关状态。"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <BitmapIcon
+                        UriSource="ms-appx:///Assets/claude-icon.png"
+                        ShowAsMonochrome="True"
+                        Width="28"
+                        Height="28"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="Claude Code" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon
+                                x:Name="ClaudeHealthyIcon"
+                                Glyph="&#xE73E;"
+                                FontSize="12"
+                                Visibility="Collapsed"
+                                Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                            <FontIcon
+                                x:Name="ClaudeStoppedIcon"
+                                Glyph="&#xE711;"
+                                FontSize="12"
+                                Visibility="Collapsed"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="ClaudeStatusText" Text="正在检查…" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="ClaudePortText"
+                            Text="127.0.0.1:4100 · 仅限本机访问"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <StackPanel
+                        Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center">
+                        <Button
+                            x:Name="ClaudeManageButton"
+                            Content="重启网关"
+                            Click="OnClaudeManage"
+                            AutomationProperties.Name="启动或重启 Claude Code 网关" />
+                        <Button
+                            x:Name="ClaudeConfigButton"
+                            Content="配置"
+                            Click="OnClaudeConfig"
+                            AutomationProperties.Name="打开 Claude Code 配置" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <BitmapIcon
+                        UriSource="ms-appx:///Assets/codex-icon.png"
+                        ShowAsMonochrome="True"
+                        Width="28"
+                        Height="28"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="Codex" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon
+                                x:Name="CodexHealthyIcon"
+                                Glyph="&#xE73E;"
+                                FontSize="12"
+                                Visibility="Collapsed"
+                                Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                            <FontIcon
+                                x:Name="CodexStoppedIcon"
+                                Glyph="&#xE711;"
+                                FontSize="12"
+                                Visibility="Collapsed"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <FontIcon
+                                x:Name="CodexWarningIcon"
+                                Glyph="&#xE7BA;"
+                                FontSize="12"
+                                Visibility="Collapsed"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                            <TextBlock x:Name="CodexStatusText" Text="正在检查…" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock
+                                x:Name="CodexStatusHint"
+                                Text=""
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="CodexAddressText"
+                            Text="127.0.0.1:4200 · 仅限本机访问"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel
+                        Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center">
+                        <Button
+                            x:Name="CodexManageButton"
+                            Content="启动网关"
+                            Click="OnCodexManage"
+                            AutomationProperties.Name="启动或重启 Codex 网关" />
+                        <Button
+                            x:Name="CodexConfigButton"
+                            Content="配置"
+                            Click="OnCodexConfig"
+                            AutomationProperties.Name="打开 Codex 配置" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock
+                Text="通用"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Margin="0,8,0,0" />
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7E8;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="开机自启动" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="登录 Windows 时自动启动 Lite Gateway for AI Agent 并驻留托盘。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        Grid.Column="2"
+                        x:Name="StartupToggle"
+                        OnContent="开"
+                        OffContent="关"
+                        MinWidth="0"
+                        VerticalAlignment="Center"
+                        Toggled="OnStartupToggled"
+                        AutomationProperties.Name="开机自启动" />
+                </Grid>
+            </Border>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE768;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="启动时自动启动网关" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="程序启动时自动启动 Claude Code 与 Codex（API接入）本地网关，下次启动生效。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        Grid.Column="2"
+                        x:Name="AutoStartGatewaysToggle"
+                        OnContent="开"
+                        OffContent="关"
+                        MinWidth="0"
+                        VerticalAlignment="Center"
+                        Toggled="OnAutoStartGatewaysToggled"
+                        AutomationProperties.Name="启动时自动启动网关" />
+                </Grid>
+            </Border>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEA8F;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="桌面通知" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="网关启停与模式切换完成时显示右下角托盘气泡提醒（异常报错始终保留）。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        Grid.Column="2"
+                        x:Name="NotificationsToggle"
+                        OnContent="开"
+                        OffContent="关"
+                        MinWidth="0"
+                        VerticalAlignment="Center"
+                        Toggled="OnNotificationsToggled"
+                        AutomationProperties.Name="桌面通知" />
+                </Grid>
+            </Border>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE790;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="应用主题" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="选择设置窗口与托盘菜单的外观配色。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ComboBox
+                        Grid.Column="2"
+                        x:Name="ThemeCombo"
+                        MinWidth="136"
+                        VerticalAlignment="Center"
+                        SelectionChanged="OnThemeChanged"
+                        AutomationProperties.Name="应用主题">
+                        <ComboBoxItem Content="跟随系统" Tag="system" />
+                        <ComboBoxItem Content="浅色" Tag="light" />
+                        <ComboBoxItem Content="深色" Tag="dark" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE71B;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="快捷方式" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="在开始菜单或桌面创建或刷新程序快捷方式。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button
+                            x:Name="CreateStartMenuShortcutButton"
+                            Content="开始菜单"
+                            Click="OnCreateStartMenuShortcut"
+                            AutomationProperties.Name="创建或刷新开始菜单快捷方式" />
+                        <Button
+                            x:Name="CreateDesktopShortcutButton"
+                            Content="桌面"
+                            Click="OnCreateDesktopShortcut"
+                            AutomationProperties.Name="创建或刷新桌面快捷方式" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8B7;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="配置与数据目录" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="在资源管理器中打开本地配置与日志目录。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button
+                            x:Name="OpenClaudeDirButton"
+                            Content="Claude Code 目录"
+                            Click="OnOpenClaudeDir"
+                            AutomationProperties.Name="打开 Claude Code 目录" />
+                        <Button
+                            x:Name="OpenCodexDirButton"
+                            Content="Codex 目录"
+                            Click="OnOpenCodexDir"
+                            AutomationProperties.Name="打开 Codex 目录" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock
+                Text="关于"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Margin="0,8,0,0" />
+
+            <Border
+                Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE946;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Lite Gateway for AI Agent" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            Text="统一管理 Claude Code 与 Codex 本地网关。"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="AppVersionText"
+                        Grid.Column="2"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <InfoBar
+                x:Name="Feedback"
+                IsOpen="False"
+                Visibility="Collapsed"
+                IsClosable="True"
+                Closed="OnFeedbackClosed"
+                Severity="Informational"
+                Title="操作状态" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

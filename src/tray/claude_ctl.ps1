@@ -1,0 +1,619 @@
+﻿# Claude process control. This file is dot-sourced by the tray.
+# Failure to establish ownership always leaves the listener untouched.
+function Get-ClaudeGatewayPort {
+    if (-not (Test-Path -LiteralPath $lgClaudeConfigPath)) { return 4100 }
+    $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { throw 'Claude gateway executable is unavailable.' }
+    $value = & $exe claude --config $lgClaudeConfigPath --print-port 2>$null
+    $port = 0
+    if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse(([string]($value | Select-Object -Last 1)).Trim(), [ref]$port) -or $port -lt 1 -or $port -gt 65535) {
+        throw 'Cannot determine the Claude gateway port from its configuration.'
+    }
+    return $port
+}
+
+function Test-ClaudeGatewayPortFree([int]$port) {
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $port)
+        $listener.Start()
+        return $true
+    } catch { return $false }
+    finally { if ($listener) { $listener.Stop() } }
+}
+
+function Format-ClaudeGatewaySummary([string]$Status, [int]$Available, [int]$Models) {
+    if ($Status -eq 'degraded') { return ('网关部分可用 (' + $Available + '/' + $Models + ')') }
+    return '网关运行中'
+}
+
+function Get-ClaudeGatewayReadiness([int]$TimeoutMs = 2000) {
+    $out = @{ Reachable = $false; StatusCode = 0; Status = 'stopped'; Models = 0; Available = 0; Unavailable = 0; Summary = '网关已停止' }
+    $response = $null; $reader = $null
+    try {
+        $port = Get-ClaudeGatewayPort
+        $request = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:' + $port + '/health/readiness')
+        $request.Proxy = $null; $request.Method = 'GET'
+        $request.Timeout = $TimeoutMs; $request.ReadWriteTimeout = $TimeoutMs
+        $response = $request.GetResponse()
+        $reader = New-Object IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
+        $doc = $reader.ReadToEnd() | ConvertFrom-Json
+        if ([int]$response.StatusCode -ne 200 -or [string]$doc.gateway -ne 'thin') { return $out }
+        $out.Reachable = $true; $out.StatusCode = 200; $out.Status = [string]$doc.status
+        $out.Models = [int]$doc.models; $out.Available = [int]$doc.available; $out.Unavailable = [int]$doc.unavailable
+        $out.Summary = Format-ClaudeGatewaySummary ([string]$out.Status) ([int]$out.Available) ([int]$out.Models)
+    } catch { }
+    finally { if ($reader) { $reader.Dispose() }; if ($response) { $response.Dispose() } }
+    return $out
+}
+
+function Get-ClaudeGatewayIdentity {
+    $result = @{ State = 'UnknownOrOccupied'; Pid = 0; StartTicks = ''; Reason = '无法核验 Claude Code 网关身份'; Port = 0; Process = $null }
+    try {
+        $port = Get-ClaudeGatewayPort
+        $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+        $doc = $null
+        if (Test-Path -LiteralPath $runtime) {
+            try { $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
+        }
+        # A running owned instance may still listen on the previous port after
+        # the config changes. Verify its runtime port before using it.
+        $runtimePort = 0; $runtimePid = 0
+        if ($doc -and [int]::TryParse([string]$doc.port, [ref]$runtimePort) -and
+            [int]::TryParse([string]$doc.pid, [ref]$runtimePid) -and $runtimePid -gt 0 -and
+            $runtimePort -gt 0 -and $runtimePort -le 65535 -and $runtimePort -ne $port) {
+            $oldPids = @(Get-LiteGatewayListeningPids $runtimePort)
+            if ($oldPids.Count -eq 1 -and [int]$oldPids[0] -eq $runtimePid) { $port = $runtimePort }
+        }
+        $result.Port = $port
+        $pids = @(Get-LiteGatewayListeningPids $port)
+        if ($pids.Count -eq 0 -and (Test-ClaudeGatewayPortFree $port)) {
+            $result.State = 'Stopped'; $result.Reason = ''; return $result
+        }
+        if ($pids.Count -ne 1) { return $result }
+        if (-not (Test-Path -LiteralPath $runtime)) { return $result }
+        $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ([int]$doc.pid -le 0 -or [int]$doc.pid -ne [int]$pids[0] -or [int]$doc.port -ne $port) { return $result }
+        if ([string]$doc.startTicks -eq '' -or [string]$doc.startTicks -eq '0') { return $result }
+        if ([IO.Path]::GetFullPath([string]$doc.configPath) -ine [IO.Path]::GetFullPath($lgClaudeConfigPath)) { return $result }
+        if ([IO.Path]::GetFullPath([string]$doc.installRoot).TrimEnd('\') -ine [IO.Path]::GetFullPath($lgInstallRoot).TrimEnd('\')) { return $result }
+        $info = Get-LiteGatewayOsProcessInfo ([int]$doc.pid)
+        $expectedExe = [IO.Path]::GetFullPath((Join-Path $lgGatewayDir 'lite-gateway.exe'))
+        if (-not $info.Exists -or [string]$info.StartTicks -ne [string]$doc.startTicks -or
+            [string]$info.ExePath -ine $expectedExe -or -not $info.UserSid -or
+            [string]$info.UserSid -ne [string](Get-LiteGatewayCurrentUserSid)) { return $result }
+        $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + [int]$doc.pid) -ErrorAction Stop
+        $cmd = [string]$proc.CommandLine
+        if ($cmd -notmatch '(?i)(?:^|\s)claude(?:\s|$)' -or $cmd -notmatch '(?i)(?:^|\s)--config(?:\s|=)' -or
+            $cmd -notmatch '(?i)(?:^|\s)--runtime-file(?:\s|=)' -or
+            $cmd.IndexOf($lgClaudeConfigPath, [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
+            $cmd.IndexOf($runtime, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $result }
+        $result.State = 'Owned'; $result.Pid = [int]$doc.pid; $result.StartTicks = [string]$doc.startTicks
+        $result.Process = $info.Process; $result.Reason = ''
+    } catch { }
+    return $result
+}
+
+function Get-ClaudeGatewayControlToken($identity) {
+    if (-not $identity -or $identity.State -ne 'Owned') { return $null }
+    try {
+        $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+        $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ([int]$doc.pid -ne [int]$identity.Pid -or [string]$doc.startTicks -cne [string]$identity.StartTicks -or
+            [int]$doc.port -ne [int]$identity.Port -or -not [string]$doc.controlTokenDpapi) { return $null }
+        return (Unprotect-LiteGatewaySecret ([string]$doc.controlTokenDpapi))
+    } catch { return $null }
+}
+
+function Invoke-ClaudeGatewayControl([string]$Path, [string]$Method = 'POST', [int]$TimeoutMs = 3000, $ExpectedIdentity = $null) {
+    $result = @{ Ok = $false; Status = 0; Json = $null; Error = 'Claude Code 网关控制请求失败。'; NoToken = $false }
+    if ($Path -notin @('status', 'reload', 'shutdown') -or $Method -notin @('GET', 'POST')) { return $result }
+    $response = $null; $reader = $null
+    try {
+        $identity = Get-ClaudeGatewayIdentity
+        if ($identity.State -ne 'Owned') { $result.Error = 'Claude Code 网关未运行或身份无法核验。'; return $result }
+        if ($ExpectedIdentity -and ($identity.Pid -ne $ExpectedIdentity.Pid -or
+            $identity.StartTicks -ne $ExpectedIdentity.StartTicks -or $identity.Port -ne $ExpectedIdentity.Port)) {
+            $result.Error = '进程身份已变化。'; return $result
+        }
+        $token = Get-ClaudeGatewayControlToken $identity
+        if (-not $token) { $result.NoToken = $true; $result.Error = 'Claude Code 网关缺少控制令牌，请重启网关。'; return $result }
+        $request = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:' + [int]$identity.Port + '/control/' + $Path)
+        $request.Proxy = $null; $request.Method = $Method
+        $request.Timeout = $TimeoutMs; $request.ReadWriteTimeout = $TimeoutMs
+        $request.Headers['Authorization'] = 'Bearer ' + $token
+        if ($Method -eq 'POST') { $request.ContentLength = 0 }
+        try { $response = $request.GetResponse() }
+        catch [Net.WebException] {
+            $response = $_.Exception.Response
+            if (-not $response) { return $result }
+        }
+        $result.Status = [int]$response.StatusCode
+        $reader = New-Object IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
+        $body = $reader.ReadToEnd()
+        try { $result.Json = $body | ConvertFrom-Json } catch { }
+        $result.Ok = ($result.Status -ge 200 -and $result.Status -lt 300 -and [bool]$result.Json.ok)
+        if ($result.Ok) { $result.Error = '' }
+    } catch { }
+    finally { if ($reader) { $reader.Dispose() }; if ($response) { $response.Dispose() } }
+    return $result
+}
+
+function Invoke-ClaudeGatewayReload([int]$TimeoutMs = 5000) {
+    $result = Invoke-ClaudeGatewayControl 'reload' 'POST' $TimeoutMs
+    if ($result.Status -eq 409) {
+        return @{ Ok = $false; NeedsRestart = $true; Error = '配置端口已变更，请重启 Claude Code 网关生效。' }
+    }
+    if (-not $result.Ok) { return @{ Ok = $false; NeedsRestart = $false; Error = [string]$result.Error } }
+    $doc = $result.Json
+    return @{ Ok = $true; NeedsRestart = $false; Error = ''; Generation = [int]$doc.generation;
+        Status = [string]$doc.status; Models = [int]$doc.models; Available = [int]$doc.available;
+        Unavailable = [int]$doc.unavailable;
+        Summary = (Format-ClaudeGatewaySummary ([string]$doc.status) ([int]$doc.available) ([int]$doc.models)) }
+}
+
+function Remove-ClaudeGatewayRuntimeIfOwned($identity) {
+    $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+    if (-not (Test-Path -LiteralPath $runtime)) { return }
+    $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ([int]$doc.pid -eq [int]$identity.Pid -and [string]$doc.startTicks -ceq [string]$identity.StartTicks -and
+        [int]$doc.port -eq [int]$identity.Port) { Remove-Item -LiteralPath $runtime -Force }
+}
+
+function Start-ClaudeGateway {
+    $identity = Get-ClaudeGatewayIdentity
+    if ($identity.State -eq 'Owned') {
+        if ((Get-ClaudeGatewayReadiness 1500).Reachable) { return @{ Ok = $true; Error = '' } }
+        return @{ Ok = $false; Error = 'Claude Code 网关进程已存在但尚未就绪。' }
+    }
+    if ($identity.State -ne 'Stopped') { return @{ Ok = $false; Error = '端口被未知进程占用或身份无法核验。' } }
+    if (-not (Test-Path -LiteralPath $lgClaudeConfigPath)) { return @{ Ok = $false; Error = 'Claude Code 配置尚未导入。' } }
+    $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+    $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
+    try {
+        $args = @('claude', '--config', ('"' + $lgClaudeConfigPath + '"'), '--runtime-file', ('"' + $runtime + '"'))
+        $p = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory $lgInstallRoot -WindowStyle Hidden -PassThru
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.Elapsed.TotalSeconds -lt 20) {
+            if ($p.HasExited) { return @{ Ok = $false; Error = 'Claude Code 网关启动失败，请检查日志。' } }
+            $owned = Get-ClaudeGatewayIdentity
+            if ($owned.State -eq 'Owned' -and (Get-ClaudeGatewayReadiness 1000).Reachable) { return @{ Ok = $true; Error = '' } }
+            Start-Sleep -Milliseconds 300
+        }
+        return @{ Ok = $false; Error = 'Claude Code 网关就绪超时，请检查日志。' }
+    } catch { return @{ Ok = $false; Error = 'Claude Code 网关启动失败，请检查日志。' } }
+}
+
+function Stop-ClaudeGateway {
+    $identity = Get-ClaudeGatewayIdentity
+    if ($identity.State -eq 'Stopped') { return @{ Ok = $true; Stopped = $false; Error = '' } }
+    if ($identity.State -ne 'Owned') { return @{ Ok = $false; Stopped = $false; Error = '未知监听进程，未停止。' } }
+    try {
+        $graceful = Invoke-ClaudeGatewayControl 'shutdown' 'POST' 2000 $identity
+        if ($graceful.Ok) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ($watch.Elapsed.TotalSeconds -lt 4) {
+                $identity.Process.Refresh()
+                if ($identity.Process.HasExited -and (Test-ClaudeGatewayPortFree $identity.Port)) {
+                    Remove-ClaudeGatewayRuntimeIfOwned $identity
+                    return @{ Ok = $true; Stopped = $true; Error = '' }
+                }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        $now = Get-ClaudeGatewayIdentity
+        if ($now.State -eq 'Stopped' -and (Test-ClaudeGatewayPortFree $identity.Port)) {
+            $identity.Process.Refresh()
+            if ($identity.Process.HasExited) {
+                Remove-ClaudeGatewayRuntimeIfOwned $identity
+                return @{ Ok = $true; Stopped = $true; Error = '' }
+            }
+        }
+        if ($now.State -ne 'Owned' -or $now.Pid -ne $identity.Pid -or $now.StartTicks -ne $identity.StartTicks) {
+            return @{ Ok = $false; Stopped = $false; Error = '进程身份已变化，未停止。' }
+        }
+        $now.Process.Kill()
+        $null = $now.Process.WaitForExit(10000)
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.Elapsed.TotalSeconds -lt 10 -and -not (Test-ClaudeGatewayPortFree $identity.Port)) { Start-Sleep -Milliseconds 100 }
+        if (-not (Test-ClaudeGatewayPortFree $identity.Port)) { return @{ Ok = $false; Stopped = $false; Error = '端口仍被占用。' } }
+        Remove-ClaudeGatewayRuntimeIfOwned $identity
+        return @{ Ok = $true; Stopped = $true; Error = '' }
+    } catch { return @{ Ok = $false; Stopped = $false; Error = '停止 Claude Code 网关失败。' } }
+}
+
+function Restart-ClaudeGateway {
+    $stop = Stop-ClaudeGateway
+    if (-not $stop.Ok) { return $stop }
+    return Start-ClaudeGateway
+}
+
+function Get-UnifiedMenuSnapshot {
+    $snapshot = Get-MenuSnapshot
+    $status = $script:claudeStatus
+    if (-not $status) { $status = @{ Status = 'unknown'; Summary = '检查中'; Running = $false; CanControl = $false } }
+    $snapshot.ClaudeStatus = [string]$status.Status
+    $snapshot.ClaudeSummary = [string]$status.Summary
+    $snapshot.ClaudeRunning = [bool]$status.Running
+    $snapshot.ClaudeCanControl = [bool]$status.CanControl
+    return $snapshot
+}
+
+function Invoke-ClaudeBridge([string]$RequestJson, [bool]$IsMutation = $false) {
+    $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not $lgClaudeConfigPath) {
+        return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '界面适配层或配置文件不可用。' }
+    }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.WorkingDirectory = $lgGatewayDir
+    $psi.Arguments = ('claude-bridge --config "' + $lgClaudeConfigPath + '"')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
+    $psi.EnvironmentVariables['PYTHONUTF8'] = '1'
+    $proc = $null
+    try {
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        if (-not $proc) {
+            return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '无法启动界面适配层。' }
+        }
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $bytes = $utf8NoBom.GetBytes($RequestJson + "`n")
+        $stdin = $proc.StandardInput.BaseStream
+        $stdin.Write($bytes, 0, $bytes.Length)
+        $stdin.Flush()
+        $stdin.Close()
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        if ($IsMutation) {
+            $proc.WaitForExit()
+        } elseif (-not $proc.WaitForExit(60000)) {
+            try { if (-not $proc.HasExited) { $proc.Kill() } } catch { }
+            try { $null = $proc.WaitForExit(5000) } catch { }
+            try { $null = $outTask.Result } catch { }
+            try { $null = $errTask.Result } catch { }
+            return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '操作超时，请重试。' }
+        }
+        $raw = [string]$outTask.GetAwaiter().GetResult()
+        $null = $errTask.GetAwaiter().GetResult()
+        if ($proc.ExitCode -ne 0 -or $raw.Length -gt 1048576) {
+            return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '界面适配层未完成操作。' }
+        }
+        $bridgeOk = $false
+        try {
+            $parsed = $raw | ConvertFrom-Json
+            if ($parsed -and $parsed.protocol -eq 1 -and [bool]$parsed.ok) { $bridgeOk = $true }
+        } catch {
+            return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '界面适配层响应无效。' }
+        }
+        return @{ Ok = $true; RawJson = $raw.Trim(); BridgeOk = $bridgeOk; Error = '' }
+    } catch {
+        return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '界面适配层调用失败。' }
+    } finally {
+        if ($proc) { try { $proc.Dispose() } catch { } }
+    }
+}
+
+function Send-ClaudeManageResult([int]$requestId, $result) {
+    if ($requestId -le 0) { return }
+    if (-not $result) {
+        $result = @{ Ok = $false; Error = 'Claude Code 网关操作失败。'; Status = 'unknown'; Summary = '状态不可用'; Running = $false; CanControl = $false }
+    }
+    $null = Send-NativeUi @{ type = 'claudeManageResult'; requestId = $requestId;
+        ok = [bool]$result.Ok; message = [string]$result.Error; claudeStatus = [string]$result.Status;
+        claudeSummary = [string]$result.Summary; claudePort = [int]$result.Port; claudeRunning = [bool]$result.Running; claudeCanControl = [bool]$result.CanControl }
+}
+
+function Send-ClaudeSettingsResult([int]$requestId, $result) {
+    if ($requestId -le 0) { return }
+    if (-not $result) {
+        $result = @{ Ok = $false; Error = 'Claude Code 配置操作失败。'; Payload = ''; Reloaded = $false; NeedsRestart = $false; ReloadMessage = ''; Status = ''; Summary = ''; Port = 0; Running = $false; CanControl = $false }
+    }
+    $null = Send-NativeUi @{
+        type             = 'claudeSettingsResult'
+        requestId        = $requestId
+        ok               = [bool]$result.Ok
+        message          = [string]$result.Error
+        payload          = [string]$result.Payload
+        reloaded         = [bool]$result.Reloaded
+        needsRestart     = [bool]$result.NeedsRestart
+        reloadMessage    = [string]$result.ReloadMessage
+        claudeStatus     = [string]$result.Status
+        claudeSummary    = [string]$result.Summary
+        claudePort       = [int]$result.Port
+        claudeRunning    = [bool]$result.Running
+        claudeCanControl = [bool]$result.CanControl
+    }
+}
+
+function Initialize-ClaudeControlState {
+    if ($null -eq $script:claudeStatusWaiters) { $script:claudeStatusWaiters = New-Object System.Collections.ArrayList }
+    if ($null -eq $script:claudeStatusAt) { $script:claudeStatusAt = [DateTime]::MinValue }
+    if ($null -eq $script:claudeQueuedSettings) { $script:claudeQueuedSettings = New-Object System.Collections.ArrayList }
+}
+
+function Test-ClaudeStatusFresh {
+    if (-not $script:claudeStatus) { return $false }
+    if ([string]::IsNullOrEmpty([string]$script:claudeStatus.Summary)) { return $false }
+    if ($null -eq $script:claudeStatusAt) { return $false }
+    $age = (Get-Date) - [DateTime]$script:claudeStatusAt
+    return ($age.TotalSeconds -ge 0 -and $age.TotalSeconds -le 4)
+}
+
+function Handle-ClaudeManageRequest($msg) {
+    Initialize-ClaudeControlState
+    $action = [string]$msg.action
+    $requestId = 0
+    [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
+    $busy = @{ Ok = $false; Error = 'Claude Code 网关操作进行中，请稍候。'; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false }
+    if ($action -eq 'status') {
+        # Merge concurrent status requests and reuse a fresh cache instead of
+        # reporting a false busy error while a poll or control operation runs.
+        if (-not $script:claudeJob -and (Test-ClaudeStatusFresh)) {
+            Send-ClaudeManageResult $requestId $script:claudeStatus
+            return
+        }
+        if ($script:claudeJob) {
+            if ($requestId -gt 0 -and -not $script:claudeStatusWaiters.Contains($requestId)) {
+                [void]$script:claudeStatusWaiters.Add($requestId)
+            }
+            return
+        }
+        if (-not (Start-ClaudeControl 'status' $requestId $true)) {
+            Send-ClaudeManageResult $requestId $busy
+        }
+        return
+    }
+    if ($action -eq 'start' -or $action -eq 'restart' -or $action -eq 'reload') {
+        if ($script:claudeJob) {
+            if ([string]$script:claudeJob.Action -eq 'status') {
+                # A read-only status poll must not reject a real user action;
+                # run it as soon as the poll completes.
+                $previous = $script:claudeQueuedControl
+                if ($previous) {
+                    Send-ClaudeManageResult ([int]$previous.RequestId) $busy
+                }
+                $script:claudeQueuedControl = @{ Action = $action; RequestId = $requestId }
+                return
+            }
+            Send-ClaudeManageResult $requestId $busy
+            return
+        }
+        if (-not (Start-ClaudeControl $action $requestId $true)) {
+            Send-ClaudeManageResult $requestId $busy
+        }
+        return
+    }
+    Send-ClaudeManageResult $requestId @{ Ok = $false; Error = '不支持的 Claude Code 网关操作。'; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false }
+}
+
+function Handle-ClaudeSettingsRequest($msg) {
+    Initialize-ClaudeControlState
+    $action = [string]$msg.action
+    $payload = [string]$msg.payload
+    $requestId = 0
+    [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
+    $allowed = @('list', 'save_model', 'delete_model', 'move_model', 'confirm', 'set_master', 'init_store', 'test_provider')
+    if ($action -notin $allowed) {
+        Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '不支持的 Claude Code 配置操作。' }
+        return
+    }
+    if ([string]::IsNullOrEmpty($payload) -or $payload.Length -gt 1048576) {
+        Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '配置请求内容无效或过大。' }
+        return
+    }
+    if ($script:exitPending) {
+        Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '程序正在退出，已忽略配置请求。' }
+        return
+    }
+    if ($script:claudeJob) {
+        $jobAction = [string]$script:claudeJob.Action
+        if ($jobAction -eq 'status' -or ($jobAction -eq 'start' -and $action -eq 'list')) {
+            [void]$script:claudeQueuedSettings.Add(@{ Action = $action; Payload = $payload; RequestId = $requestId })
+            return
+        }
+        Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = 'Claude Code 网关或配置操作进行中，请稍候。' }
+        return
+    }
+    if (-not (Start-ClaudeSettings $action $payload $requestId)) {
+        Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '无法启动 Claude Code 配置操作。' }
+    }
+}
+
+function Start-ClaudeSettings([string]$action, [string]$payload, [int]$requestId) {
+    if ($script:claudeJob -or $script:exitPending) { return $false }
+    $isMutation = $action -in @('save_model', 'delete_model', 'move_model', 'confirm', 'set_master', 'init_store')
+    $shouldReload = $action -in @('save_model', 'delete_model', 'move_model', 'confirm', 'set_master')
+    $worker = @'
+param($box, $action, $payload, $isMutation, $shouldReload)
+$ErrorActionPreference = 'Stop'
+try {
+    $bridge = Invoke-ClaudeBridge $payload ([bool]$isMutation)
+    $reloaded = $false
+    $needsRestart = $false
+    $reloadMessage = ''
+    if ([bool]$shouldReload -and [bool]$bridge.Ok -and [bool]$bridge.BridgeOk) {
+        $ident = Get-ClaudeGatewayIdentity
+        if ($ident.State -eq 'Owned') {
+            $rel = Invoke-ClaudeGatewayReload
+            if ([bool]$rel.Ok) {
+                $reloaded = $true
+            } else {
+                $needsRestart = $true
+                $reloadMessage = [string]$rel.Error
+            }
+        }
+    }
+    $status = ''; $summary = ''; $port = 0; $running = $false; $canControl = $false
+    if ([bool]$shouldReload -or $action -eq 'init_store') {
+        $identity = Get-ClaudeGatewayIdentity
+        $health = if ($identity.State -eq 'Owned') { Get-ClaudeGatewayReadiness 1500 } else { $null }
+        $summary = if ($identity.State -eq 'UnknownOrOccupied') { '身份未核验或端口被占用' }
+                   elseif ($health -and $health.Reachable) { [string]$health.Summary }
+                   elseif ($identity.State -eq 'Owned') { '网关启动中或不可用' }
+                   else { '网关已停止' }
+        $status = if ($health -and $health.Reachable) { [string]$health.Status } else { [string]$identity.State }
+        $port = [int]$identity.Port
+        $running = [bool]($identity.State -eq 'Owned')
+        $canControl = [bool]($identity.State -in @('Owned', 'Stopped'))
+    }
+    $box.Result = @{
+        Ok            = [bool]$bridge.Ok
+        Error         = [string]$bridge.Error
+        Payload       = [string]$bridge.RawJson
+        Reloaded      = $reloaded
+        NeedsRestart  = $needsRestart
+        ReloadMessage = $reloadMessage
+        Status        = $status
+        Summary       = $summary
+        Port          = $port
+        Running       = $running
+        CanControl    = $canControl
+    }
+} catch {
+    $box.Error = [string]$_.Exception.Message
+} finally {
+    $box.Done = $true
+}
+'@
+    try {
+        $job = New-WorkerJob $worker @($action, $payload, $isMutation, $shouldReload)
+        $job.Action = 'settings'
+        $job.SettingsAction = $action
+        $job.IsMutation = $isMutation
+        $job.RequestId = $requestId
+        $job.Reply = $true
+        $script:claudeJob = $job
+        return $true
+    } catch {
+        Write-TrayLog ('[claude] 无法启动配置操作：' + $_.Exception.Message)
+        return $false
+    }
+}
+
+function Start-ClaudeControl([string]$action, [int]$requestId = 0, [bool]$reply = $false) {
+    if ($action -notin @('start', 'restart', 'reload', 'status') -or $script:claudeJob -or $script:exitPending) { return $false }
+    $worker = @'
+param($box, $action)
+$ErrorActionPreference = 'Stop'
+try {
+    $operation = switch ($action) {
+        'start' { Start-ClaudeGateway }
+        'restart' { Restart-ClaudeGateway }
+        'reload' { Invoke-ClaudeGatewayReload }
+        default { @{ Ok = $true; Error = '' } }
+    }
+    $identity = Get-ClaudeGatewayIdentity
+    $health = if ($identity.State -eq 'Owned') { Get-ClaudeGatewayReadiness 1500 } else { $null }
+    $summary = if ($identity.State -eq 'UnknownOrOccupied') { '身份未核验或端口被占用' }
+               elseif ($health -and $health.Reachable) { [string]$health.Summary }
+               elseif ($identity.State -eq 'Owned') { '网关启动中或不可用' }
+               else { '网关已停止' }
+    $box.Result = @{ Ok = [bool]$operation.Ok; Error = [string]$operation.Error;
+        Status = $(if ($health -and $health.Reachable) { [string]$health.Status } else { [string]$identity.State });
+        Summary = $summary; Port = [int]$identity.Port; Running = [bool]($identity.State -eq 'Owned');
+        CanControl = [bool]($identity.State -in @('Owned', 'Stopped'));
+        NeedsRestart = [bool]$operation.NeedsRestart; Generation = [int]$operation.Generation;
+        Models = [int]$operation.Models; Available = [int]$operation.Available; Unavailable = [int]$operation.Unavailable }
+} catch { $box.Error = [string]$_.Exception.Message }
+finally { $box.Done = $true }
+'@
+    try {
+        $job = New-WorkerJob $worker @($action)
+        $job.Action = $action; $job.RequestId = $requestId; $job.Reply = $reply
+        $script:claudeJob = $job
+        return $true
+    } catch {
+        Write-TrayLog ('[claude] 无法启动后台操作：' + $_.Exception.Message)
+        return $false
+    }
+}
+
+function Complete-ClaudeControl {
+    $job = $script:claudeJob
+    if (-not $job -or -not $job.Handle.IsCompleted) { return }
+    Initialize-ClaudeControlState
+    $script:claudeJob = $null
+    try { $null = $job.PS.EndInvoke($job.Handle) } catch { $job.Box.Error = $_.Exception.Message }
+    $result = $job.Box.Result
+    if ([string]$job.Action -eq 'settings') {
+        if (-not $result) {
+            $result = @{ Ok = $false; Error = 'Claude Code 配置操作失败。'; Payload = ''; Reloaded = $false; NeedsRestart = $false; ReloadMessage = ''; Status = ''; Summary = ''; Port = 0; Running = $false; CanControl = $false }
+        }
+        Send-ClaudeSettingsResult ([int]$job.RequestId) $result
+        if ([bool]$job.IsMutation -and -not [string]::IsNullOrEmpty([string]$result.Summary)) {
+            $statusSnapshot = @{
+                Ok         = $true
+                Error      = ''
+                Status     = [string]$result.Status
+                Summary    = [string]$result.Summary
+                Port       = [int]$result.Port
+                Running    = [bool]$result.Running
+                CanControl = [bool]$result.CanControl
+            }
+            $script:claudeStatus = $statusSnapshot
+            $script:claudeStatusAt = Get-Date
+            $script:claudeNextStatus = (Get-Date).AddSeconds(10)
+            foreach ($waiter in @($script:claudeStatusWaiters)) {
+                $waiterId = 0
+                [void][int]::TryParse([string]$waiter, [ref]$waiterId)
+                if ($waiterId -gt 0) { Send-ClaudeManageResult $waiterId $statusSnapshot }
+            }
+            $script:claudeStatusWaiters.Clear()
+            try { Build-Menu } catch { }
+        }
+        Write-TrayLog ('[claude] settings action=' + [string]$job.SettingsAction + ' ok=' + [bool]$result.Ok + ' reloaded=' + [bool]$result.Reloaded)
+    } else {
+        if (-not $result) { $result = @{ Ok = $false; Error = 'Claude Code 网关操作失败。'; Status = 'unknown'; Summary = '状态不可用'; Running = $false; CanControl = $false } }
+        $script:claudeStatus = $result
+        $script:claudeStatusAt = Get-Date
+        $script:claudeNextStatus = (Get-Date).AddSeconds(10)
+        $targets = New-Object System.Collections.ArrayList
+        if ($job.Reply -and [int]$job.RequestId -gt 0 -and -not $targets.Contains([int]$job.RequestId)) {
+            [void]$targets.Add([int]$job.RequestId)
+        }
+        foreach ($waiter in @($script:claudeStatusWaiters)) {
+            $waiterId = 0
+            [void][int]::TryParse([string]$waiter, [ref]$waiterId)
+            if ($waiterId -gt 0 -and -not $targets.Contains($waiterId)) { [void]$targets.Add($waiterId) }
+        }
+        $script:claudeStatusWaiters.Clear()
+        foreach ($targetId in $targets) { Send-ClaudeManageResult $targetId $result }
+        if ($job.Action -ne 'status') {
+            $message = if ($result.Ok) { 'Claude Code 网关：' + [string]$result.Summary } else { [string]$result.Error }
+            Write-TrayLog ('[claude] ' + $message)
+            if (Get-Command Show-TrayBalloon -ErrorAction SilentlyContinue) {
+                Show-TrayBalloon 4000 $script:appName $message ([Windows.Forms.ToolTipIcon]::None) (-not [bool]$result.Ok)
+            } else {
+                try { $script:ni.ShowBalloonTip(4000, $script:appName, $message, [Windows.Forms.ToolTipIcon]::None) } catch { }
+            }
+        }
+    }
+    try { $job.PS.Dispose() } catch { }
+    try { $job.Runspace.Close(); $job.Runspace.Dispose() } catch { }
+    if (-not $script:exitPending) {
+        $queued = $script:claudeQueuedControl
+        $script:claudeQueuedControl = $null
+        if ($queued) {
+            $started = $false
+            try { $started = Start-ClaudeControl ([string]$queued.Action) ([int]$queued.RequestId) $true } catch { $started = $false }
+            if (-not $started) {
+                Send-ClaudeManageResult ([int]$queued.RequestId) @{ Ok = $false; Error = 'Claude Code 网关操作进行中，请稍候。'; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false }
+            }
+        } elseif ($script:claudeQueuedSettings -and $script:claudeQueuedSettings.Count -gt 0) {
+            $nextSet = $script:claudeQueuedSettings[0]
+            $script:claudeQueuedSettings.RemoveAt(0)
+            $startedSet = $false
+            try { $startedSet = Start-ClaudeSettings ([string]$nextSet.Action) ([string]$nextSet.Payload) ([int]$nextSet.RequestId) } catch { $startedSet = $false }
+            if (-not $startedSet) {
+                Send-ClaudeSettingsResult ([int]$nextSet.RequestId) @{ Ok = $false; Error = '无法启动 Claude Code 配置操作。' }
+            }
+        }
+    }
+}

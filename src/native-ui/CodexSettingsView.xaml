@@ -1,0 +1,296 @@
+<UserControl
+    x:Class="ModelProviderSwitch.NativeUi.CodexSettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ModelProviderSwitch.NativeUi"
+>
+    <Grid x:Name="RootGrid" Padding="32,20,32,24" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Spacing="4">
+            <TextBlock Text="Codex" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock
+                Text="管理 Codex 的模型提供商与本地网关。"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border
+            Grid.Row="1"
+            Padding="16"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <BitmapIcon
+                    UriSource="ms-appx:///Assets/codex-icon.png"
+                    ShowAsMonochrome="True"
+                    Width="24"
+                    Height="24"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon
+                            x:Name="CodexHealthyIcon"
+                            Glyph="&#xE73E;"
+                            FontSize="12"
+                            Visibility="Collapsed"
+                            Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                        <FontIcon
+                            x:Name="CodexStoppedIcon"
+                            Glyph="&#xE711;"
+                            FontSize="12"
+                            Visibility="Collapsed"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <FontIcon
+                            x:Name="CodexWarningIcon"
+                            Glyph="&#xE7BA;"
+                            FontSize="12"
+                            Visibility="Collapsed"
+                            Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        <TextBlock
+                            x:Name="CodexGatewayStatus"
+                            Text="正在检查…"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            x:Name="CodexStatusHint"
+                            Text=""
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="CodexGatewayAddress"
+                        Text="127.0.0.1:4200 · 仅限本机访问"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel
+                    x:Name="CodexGatewayActions"
+                    Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+                    <Button
+                        x:Name="CodexRefreshButton"
+                        Click="OnRefreshCodexStatus"
+                        AutomationProperties.Name="刷新 Codex 网关状态"
+                        ToolTipService.ToolTip="刷新 Codex 模式与网关状态">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                            <TextBlock Text="刷新" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="CodexLogsButton"
+                        Content="查看日志"
+                        Click="OnOpenCodexLogs"
+                        AutomationProperties.Name="查看 Codex 日志" />
+                    <Button
+                        x:Name="CodexManageButton"
+                        Content="启动网关"
+                        Click="OnCodexManage"
+                        AutomationProperties.Name="启动或重启 Codex 网关" />
+                    <Button
+                        x:Name="CodexMoreButton"
+                        AutomationProperties.Name="更多操作"
+                        ToolTipService.ToolTip="切换 Codex 模式">
+                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+                        <Button.Flyout>
+                            <MenuFlyout Opening="OnCodexMoreOpening">
+                                <ToggleMenuFlyoutItem
+                                    x:Name="ModeOfficialItem"
+                                    Text="ChatGPT账号登录"
+                                    Click="OnSwitchModeOfficial" />
+                                <ToggleMenuFlyoutItem
+                                    x:Name="ModeApiItem"
+                                    Text="API接入"
+                                    Click="OnSwitchModeApi" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,4,0,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock Text="提供商" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                <TextBlock
+                    x:Name="ProviderCountText"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <Button
+                Grid.Column="1"
+                x:Name="BtnAddProvider"
+                Style="{StaticResource AccentButtonStyle}"
+                Click="OnAddProvider"
+                ToolTipService.ToolTip="新增提供商"
+                AutomationProperties.Name="新增提供商">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE710;" FontSize="14" />
+                    <TextBlock Text="新增提供商" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <ListView
+            Grid.Row="3"
+            x:Name="ProviderList"
+            Margin="-4,0,-4,0"
+            SelectionMode="Single"
+            HorizontalContentAlignment="Stretch"
+            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+            AutomationProperties.Name="提供商列表"
+            DoubleTapped="OnProviderDoubleTapped">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="4,0,4,8" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:ProviderDraft">
+                    <Border
+                        Padding="16"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                        <Grid ColumnSpacing="20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="160" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                Glyph="&#xE8A5;"
+                                FontSize="24"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock
+                                        Text="{x:Bind DisplayLabel, Mode=OneWay}"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <Border
+                                        Padding="6,1"
+                                        CornerRadius="4"
+                                        Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                        Visibility="{x:Bind BadgeVisibility, Mode=OneWay}">
+                                        <TextBlock
+                                            Text="{x:Bind Badge, Mode=OneWay}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock
+                                    Text="{x:Bind ProviderMeta, Mode=OneWay}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    Text="{x:Bind BaseUrl, Mode=OneWay}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextTrimming="CharacterEllipsis"
+                                    ToolTipService.ToolTip="{x:Bind BaseUrl, Mode=OneWay}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock
+                                    Text="{x:Bind KeyDescription, Mode=OneWay}"
+                                    Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock
+                                    Text="{x:Bind ModelsDescription, Mode=OneWay}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel
+                                Grid.Column="3"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center">
+                                <Button
+                                    Content="编辑"
+                                    Tag="{x:Bind}"
+                                    Click="OnEditProviderCard"
+                                    AutomationProperties.Name="{x:Bind EditAutomationName, Mode=OneWay}" />
+                                <Button
+                                    Tag="{x:Bind}"
+                                    ToolTipService.ToolTip="更多操作"
+                                    AutomationProperties.Name="{x:Bind MoreAutomationName, Mode=OneWay}">
+                                    <FontIcon Glyph="&#xE712;" FontSize="16" />
+                                    <Button.Flyout>
+                                        <MenuFlyout Opening="OnProviderMenuOpening">
+                                            <MenuFlyoutItem Text="上移" Tag="{x:Bind}" Click="OnProviderMoveUp">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE74A;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="下移" Tag="{x:Bind}" Click="OnProviderMoveDown">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE74B;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem Text="删除" Tag="{x:Bind}" Click="OnProviderDelete">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE74D;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <StackPanel
+            Grid.Row="3"
+            x:Name="EmptyState"
+            Visibility="Collapsed"
+            VerticalAlignment="Center"
+            HorizontalAlignment="Center"
+            Spacing="8">
+            <FontIcon
+                Glyph="&#xE7B8;"
+                FontSize="32"
+                HorizontalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock
+                Text="当前没有提供商，点击“新增提供商”创建。"
+                TextWrapping="Wrap"
+                TextAlignment="Center"
+                MaxWidth="460"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="4" Spacing="8">
+            <InfoBar x:Name="BlockedBar" Severity="Warning" IsOpen="False" Visibility="Collapsed" IsClosable="False" />
+            <InfoBar x:Name="Bar" IsOpen="False" Visibility="Collapsed" IsClosable="True" Closed="OnBarClosed" />
+        </StackPanel>
+    </Grid>
+</UserControl>

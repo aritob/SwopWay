@@ -1,0 +1,39 @@
+<ContentDialog
+    x:Class="ModelProviderSwitch.NativeUi.ModelEditorDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    PrimaryButtonText="保存（预览）" CloseButtonText="取消"
+    DefaultButton="Primary" PrimaryButtonClick="OnPrimaryButtonClick">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" MinWidth="440">
+            <TextBlock x:Name="DescriptionText" Text="仅演示表单。不会读取已有密钥，也不会写入真实配置。"
+                       TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="AliasBox" Header="Claude Code 模型 ID" Text="claude-"
+                         PlaceholderText="例如：claude-sonnet-5-5" />
+                <TextBox x:Name="ProviderBox" Grid.Column="1" Header="提供商"
+                         PlaceholderText="例如：DeepSeek" />
+            </Grid>
+            <TextBox x:Name="UpstreamBox" Header="上游模型 ID"
+                     PlaceholderText="例如：deepseek-flash" />
+            <TextBox x:Name="EndpointBox" Header="接口地址"
+                     PlaceholderText="例如：https://api.example.com/anthropic" />
+            <TextBox x:Name="TimeoutBox" Header="超时（秒）" Text="300" Width="160"
+                     HorizontalAlignment="Left"
+                     PlaceholderText="例如：300" />
+            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4" />
+            <PasswordBox x:Name="ApiKeyBox" Header="API Key"
+                         PasswordRevealMode="Hidden" />
+            <TextBlock x:Name="KeyHintText" Text="新增或更换接口地址必须输入 Key。此预览不读取或保存任何密钥。"
+                       Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <InfoBar x:Name="Validation" IsOpen="False" IsClosable="False"
+                     Severity="Error" Title="请检查输入" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

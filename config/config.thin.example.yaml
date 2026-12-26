@@ -1,0 +1,13 @@
+version: 1
+server:
+  host: 127.0.0.1
+  port: 4100
+  default_anthropic_version: "2023-06-01"
+secrets:
+  backend: dpapi
+  file: "%LOCALAPPDATA%/LiteGateway/secrets.dpapi"
+models:
+  claude-example:
+    upstream_model: example-model
+    api_base: https://example.com/anthropic
+    timeout_seconds: 300

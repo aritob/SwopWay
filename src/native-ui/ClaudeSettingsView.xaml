@@ -1,0 +1,191 @@
+<UserControl
+    x:Class="ModelProviderSwitch.NativeUi.ClaudeSettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ModelProviderSwitch.NativeUi"
+>
+    <Grid x:Name="RootLayout" Padding="32,20,32,24" RowSpacing="12" Loaded="OnLoaded">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock Text="Claude Code" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock
+                x:Name="HeaderDescription"
+                Text="管理 Claude Code 的模型连接与本地网关。"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Padding="16"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1" CornerRadius="8">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <BitmapIcon UriSource="ms-appx:///Assets/claude-icon.png" ShowAsMonochrome="True"
+                            Width="24" Height="24" VerticalAlignment="Center"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon x:Name="HealthyIcon" Glyph="&#xE73E;" FontSize="12"
+                                  Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                        <FontIcon x:Name="StoppedIcon" Glyph="&#xE711;" FontSize="12" Visibility="Collapsed"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="GatewayStatus" Text="网关运行中" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Name="StatusHint" Text="示例状态"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <TextBlock x:Name="GatewayAddress" Text="127.0.0.1:4100 · 仅限本机访问"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <StackPanel x:Name="GatewayActions" Grid.Column="2" Orientation="Horizontal" Spacing="8"
+                            VerticalAlignment="Center">
+                    <Button x:Name="RefreshButton" Click="OnRefresh" AutomationProperties.Name="刷新模型配置与网关状态"
+                            ToolTipService.ToolTip="刷新模型配置与网关状态">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                            <TextBlock Text="刷新" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="LogsButton" Content="查看日志" Click="OnLogs" />
+                    <Button x:Name="RestartButton" Content="重启网关" Click="OnRestart" />
+                    <Button x:Name="MoreButton" AutomationProperties.Name="更多操作" ToolTipService.ToolTip="更多操作">
+                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem x:Name="MasterKeyMenuItem" Text="修改主口令" Click="OnMasterKey">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE72E;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock Text="模型" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="ModelCount" Text="3 个示例模型" VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <Button x:Name="AddModelButton" Grid.Column="1" Style="{StaticResource AccentButtonStyle}"
+                    Click="OnAddModel" AutomationProperties.Name="新增模型">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE710;" FontSize="14" />
+                    <TextBlock Text="新增模型" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <ListView x:Name="ModelList" Grid.Row="3" Margin="-4,0,-4,0"
+                  SelectionMode="Single" HorizontalContentAlignment="Stretch"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                  AutomationProperties.Name="模型列表"
+                  DoubleTapped="OnModelDoubleTapped">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="4,0,4,8" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:PreviewModel">
+                    <Border Padding="16"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8">
+                        <Grid ColumnSpacing="20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="160" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE8A5;" FontSize="24" VerticalAlignment="Center"
+                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind Alias}"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{x:Bind ModelDescription}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{x:Bind ApiBase}"
+                                           Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTipService.ToolTip="{x:Bind ApiBase}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind KeyDescription}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock Text="{x:Bind TimeoutDescription}"
+                                           Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8"
+                                        VerticalAlignment="Center">
+                                <Button Content="编辑" Tag="{x:Bind}" Click="OnEditModel"
+                                        AutomationProperties.Name="{x:Bind EditAutomationName}" />
+                                <Button Tag="{x:Bind}" AutomationProperties.Name="{x:Bind MoreAutomationName}"
+                                        ToolTipService.ToolTip="更多操作">
+                                    <FontIcon Glyph="&#xE712;" FontSize="16" />
+                                    <Button.Flyout>
+                                        <MenuFlyout Opening="OnModelMenuOpening">
+                                            <MenuFlyoutItem Text="上移" Tag="{x:Bind}" Click="OnMoveUp">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE74A;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="下移" Tag="{x:Bind}" Click="OnMoveDown">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE74B;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem Text="测试提供商" Tag="{x:Bind}"
+                                                            Click="OnProviderTest">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE9D9;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem Text="删除模型" Tag="{x:Bind}"
+                                                            Click="OnDeleteModel">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE74D;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <InfoBar x:Name="Feedback" Grid.Row="4" IsOpen="False" Visibility="Collapsed" IsClosable="True"
+                 Closed="OnFeedbackClosed" Severity="Informational" Title="界面预览" />
+    </Grid>
+</UserControl>
