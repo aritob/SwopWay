@@ -6501,6 +6501,48 @@ Run-Case "T37" {
 Run-Case "T38" {
     Add-Type -AssemblyName System.Windows.Forms
     $fx = Initialize-Case "T38-claude-desktop-modes"
+    $portImpl = (Get-Command Get-ClaudeGatewayPort).ScriptBlock
+    $lgGatewayDir = Join-Path $projectRoot 'runtime\gateway'
+    $lgClaudeConfigPath = Join-Path $fx.Dir 'claude-port.yaml'
+    $portConfig = @'
+version: 1
+server:
+  host: 127.0.0.1
+  port: 4100
+  default_anthropic_version: "2023-06-01"
+secrets:
+  backend: dpapi
+  file: fixture.dpapi
+models:
+  claude-fixture:
+    upstream_model: fixture
+    api_base: https://example.test
+'@
+    Write-Utf8 $lgClaudeConfigPath $portConfig
+    $script:claudePortCache = $null
+    Assert-True ((& $portImpl) -eq 4100) 'T38 packaged port reader initializes cache'
+    $cacheBefore = $script:claudePortCache
+    Assert-True ((& $portImpl) -eq 4100 -and [object]::ReferenceEquals($cacheBefore, $script:claudePortCache)) 'T38 unchanged config reuses port cache'
+    $lastWrite = [IO.File]::GetLastWriteTimeUtc($lgClaudeConfigPath)
+    Write-Utf8 $lgClaudeConfigPath ($portConfig.Replace('port: 4100', 'port: 4101'))
+    [IO.File]::SetLastWriteTimeUtc($lgClaudeConfigPath, $lastWrite)
+    Assert-True ((& $portImpl) -eq 4101 -and -not [object]::ReferenceEquals($cacheBefore, $script:claudePortCache)) 'T38 same-size and same-timestamp config changes invalidate port cache'
+    $cacheWorker = @'
+param($box)
+$box.Result = [int]$script:claudePortCache.Port
+$box.Done = $true
+'@
+    $cacheJob = New-WorkerJob $cacheWorker @()
+    try {
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $cacheJob.Handle.IsCompleted -and $wait.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 50 }
+        Assert-True $cacheJob.Handle.IsCompleted 'T38 cache worker completes'
+        $null = $cacheJob.PS.EndInvoke($cacheJob.Handle)
+        Assert-True ([int]$cacheJob.Box.Result -eq 4101) 'T38 worker receives the current port cache'
+    } finally {
+        $cacheJob.PS.Dispose(); $cacheJob.Runspace.Close(); $cacheJob.Runspace.Dispose()
+    }
+    $script:claudePortCache = $null
     $script:testHooks = @{ ClaudePolicyManaged = $false }
     $script:claudeConfigLibraryDir = Join-Path $fx.Dir 'library'
     New-Item -ItemType Directory -Path $script:claudeConfigLibraryDir | Out-Null

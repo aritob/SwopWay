@@ -1,7 +1,19 @@
 ﻿# Claude process control. This file is dot-sourced by the tray.
 # Failure to establish ownership always leaves the listener untouched.
+function Get-ClaudeConfigFingerprint([string]$path) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { return [Convert]::ToBase64String($hasher.ComputeHash([IO.File]::ReadAllBytes($path))) }
+    finally { $hasher.Dispose() }
+}
+
 function Get-ClaudeGatewayPort {
     if (-not (Test-Path -LiteralPath $lgClaudeConfigPath)) { return 4100 }
+    $configPath = [IO.Path]::GetFullPath($lgClaudeConfigPath)
+    $fingerprint = Get-ClaudeConfigFingerprint $configPath
+    $cached = $script:claudePortCache
+    if ($cached -and [string]$cached.Path -ieq $configPath -and [string]$cached.Fingerprint -ceq $fingerprint) {
+        return [int]$cached.Port
+    }
     $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Claude gateway executable is unavailable.' }
     $value = & $exe claude --config $lgClaudeConfigPath --print-port 2>$null
@@ -9,6 +21,8 @@ function Get-ClaudeGatewayPort {
     if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse(([string]($value | Select-Object -Last 1)).Trim(), [ref]$port) -or $port -lt 1 -or $port -gt 65535) {
         throw 'Cannot determine the Claude gateway port from its configuration.'
     }
+    if ((Get-ClaudeConfigFingerprint $configPath) -cne $fingerprint) { throw 'Claude gateway configuration changed while reading its port.' }
+    $script:claudePortCache = @{ Path = $configPath; Fingerprint = $fingerprint; Port = $port }
     return $port
 }
 

@@ -3303,7 +3303,7 @@ function New-WorkerJob([string]$workerScript, $argValues) {
         testHooks = $workerHooks
         test = $(if ($hasTest) { $script:test } else { $null })
     }
-    foreach ($extra in @("logLines", "fakeHot", "gwStub", "workerSourceDir", "fakeDesktopObservation", "mpscGatewayDir", "mpscAppDir", "mpscNativeUiDir", "liteGatewayLaunchSpec", "templateFile", "lgInstallRoot", "lgGatewayDir", "lgClaudeConfigPath", "claudeConfigLibraryDir")) {
+    foreach ($extra in @("logLines", "fakeHot", "gwStub", "workerSourceDir", "fakeDesktopObservation", "mpscGatewayDir", "mpscAppDir", "mpscNativeUiDir", "liteGatewayLaunchSpec", "templateFile", "lgInstallRoot", "lgGatewayDir", "lgClaudeConfigPath", "claudeConfigLibraryDir", "claudePortCache")) {
         $v = Get-Variable -Name $extra -Scope Script -ErrorAction SilentlyContinue
         if ($v) { $vars[$extra] = $v.Value }
     }
