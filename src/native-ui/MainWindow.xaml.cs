@@ -13,12 +13,14 @@ public sealed partial class MainWindow : Window
     private readonly HomeView home;
     private readonly ClaudeSettingsView claude;
     private readonly CodexSettingsView codex;
+    private readonly Action<UiMessage> send;
     private bool forceClose;
     private bool closePrompt;
     private int titleBarDarkValue = -1;
 
     public MainWindow(Action<UiMessage> send)
     {
+        this.send = send;
         InitializeComponent();
         home = new HomeView(NavigateToTab);
         claude = new ClaudeSettingsView();
@@ -159,6 +161,7 @@ public sealed partial class MainWindow : Window
     public void LoadSession(UiMessage message)
     {
         home.LoadSession(message);
+        claude.ApplyExternalStatus(message);
         codex.LoadSession(message);
         if (message.InitialTab == "codex") Navigation.SelectedItem = CodexTab;
         else if (message.InitialTab == "claude") Navigation.SelectedItem = ClaudeTab;
@@ -183,6 +186,7 @@ public sealed partial class MainWindow : Window
         else if (action == "homeOpenDir") App.OpenDir("codex");
         else if (action == "homeCreateShortcut") _ = App.CreateShortcutAsync("desktop");
         else if (action == "codexSwitchMode") _ = App.SwitchCodexModeAsync("api");
+        else if (action == "claudeSwitchMode") _ = TestClaudeModeSwitchAsync();
         else if (action == "codexImmediateSave") _ = codex.TriggerImmediateSaveForTest();
         else if (action == "claudeSettingsList") _ = App.CallClaudeSettingsAsync("list", "{\"protocol\":1,\"action\":\"list\",\"args\":{}}", false);
         else if (action == "claudeOpenLog") App.OpenClaudeLog();
@@ -190,6 +194,21 @@ public sealed partial class MainWindow : Window
 
     public void OnKey(UiMessage message) => codex.OnKey(message);
     public void OnResult(UiMessage message) => codex.OnResult(message);
+    public void OnClaudeStatusPush(UiMessage message)
+    {
+        home.ApplyClaudeStatus(message);
+        claude.ApplyExternalStatus(message);
+        if (App.IsProtocolTest)
+        {
+            var (status, enabled) = home.ClaudeCardForTest();
+            send(new UiMessage { Type = "uiTestEvent", Action = "claudeStatusPush", ClaudeMode = message.ClaudeMode, Text = status, Enabled = enabled });
+        }
+    }
+    private async Task TestClaudeModeSwitchAsync()
+    {
+        UiMessage result = await App.SwitchClaudeModeAsync("api");
+        send(new UiMessage { Type = "uiTestEvent", Action = "claudeModeResult", Ok = result.Ok, ClaudeMode = result.ClaudeMode });
+    }
     public void OnCodexStatusPush(UiMessage message)
     {
         home.ApplyCodexState(message);

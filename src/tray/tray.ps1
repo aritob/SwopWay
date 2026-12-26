@@ -3303,7 +3303,7 @@ function New-WorkerJob([string]$workerScript, $argValues) {
         testHooks = $workerHooks
         test = $(if ($hasTest) { $script:test } else { $null })
     }
-    foreach ($extra in @("logLines", "fakeHot", "gwStub", "workerSourceDir", "fakeDesktopObservation", "mpscGatewayDir", "mpscAppDir", "mpscNativeUiDir", "liteGatewayLaunchSpec", "templateFile", "lgInstallRoot", "lgGatewayDir", "lgClaudeConfigPath")) {
+    foreach ($extra in @("logLines", "fakeHot", "gwStub", "workerSourceDir", "fakeDesktopObservation", "mpscGatewayDir", "mpscAppDir", "mpscNativeUiDir", "liteGatewayLaunchSpec", "templateFile", "lgInstallRoot", "lgGatewayDir", "lgClaudeConfigPath", "claudeConfigLibraryDir")) {
         $v = Get-Variable -Name $extra -Scope Script -ErrorAction SilentlyContinue
         if ($v) { $vars[$extra] = $v.Value }
     }
@@ -4136,6 +4136,18 @@ function Build-Menu {
         $claudeAction.Enabled = [bool]$snapshot.ClaudeCanControl
         $claudeAction.Add_Click({ $null = Start-ClaudeControl $claudeActionName }.GetNewClosure())
         [void]$claudeMenu.DropDownItems.Add($claudeAction)
+        [void]$claudeMenu.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+        $claudeModeMenu = New-Object System.Windows.Forms.ToolStripMenuItem '运行模式'
+        foreach ($entry in @($snapshot.ClaudeModes)) {
+            $mi = New-Object System.Windows.Forms.ToolStripMenuItem ([string]$entry.Label)
+            $mi.Tag = [string]$entry.ModeId
+            $mi.Enabled = [bool]$entry.Enabled
+            $mi.Checked = [bool]$entry.Checked
+            if ([string]$entry.Reason) { $mi.ToolTipText = [string]$entry.Reason }
+            $mi.Add_Click({ Handle-ClaudeModeSwitchRequest @{ requestId = 0; modeId = [string]$this.Tag } }.GetNewClosure())
+            [void]$claudeModeMenu.DropDownItems.Add($mi)
+        }
+        [void]$claudeMenu.DropDownItems.Add($claudeModeMenu)
         [void]$script:menu.Items.Add($claudeMenu)
 
         # Codex 二级菜单：顶部状态 + 单动态网关操作项；模式切换收进三级「运行模式」。
@@ -4380,6 +4392,9 @@ function Get-NativeSettingsLiveState {
         claudePort           = $port
         claudeRunning        = [bool]$(if ($status) { $status.Running } else { $false })
         claudeCanControl     = [bool]$(if ($status) { $status.CanControl } else { $false })
+        claudeMode           = [string]$snapshot.ClaudeMode
+        claudeModeReason     = [string]$snapshot.ClaudeModeReason
+        claudeModes          = @($snapshot.ClaudeModes)
         startupEnabled       = (Get-StartupEnabled)
         uiTheme              = [string]$prefs.theme
         notificationsEnabled = [bool]$prefs.notifications
@@ -4525,6 +4540,15 @@ function Invoke-NativeMenuCommand($msg) {
         if (-not (Start-ClaudeControl $operation)) { Write-TrayLog '[claude] 操作进行中，未重复执行。' }
         return
     }
+    if ($action -eq 'claudeMode') {
+        $modeId = [string]$msg.provider
+        $snapshot = Get-UnifiedMenuSnapshot
+        $entry = @($snapshot.ClaudeModes | Where-Object { [string]$_.ModeId -eq $modeId -and [bool]$_.Enabled }) | Select-Object -First 1
+        if (-not $entry) { Write-TrayLog '[ui] Claude Code 菜单已过期，拒绝切换模式。'; return }
+        $script:nativeShownRequest = 0
+        Handle-ClaudeModeSwitchRequest @{ requestId = 0; modeId = $modeId }
+        return
+    }
     if ($action -eq 'codexStart' -or $action -eq 'codexRestart') {
         $script:nativeShownRequest = 0
         $operation = if ($action -eq 'codexStart') { 'start' } else { 'restart' }
@@ -4647,6 +4671,7 @@ function Complete-NativeUiMessage($msg) {
             }
         }
         "claudeManage" { Handle-ClaudeManageRequest $msg }
+        "claudeSwitchMode" { Handle-ClaudeModeSwitchRequest $msg }
         "claudeSettings" { Handle-ClaudeSettingsRequest $msg }
         "codexManage" { Handle-CodexManageRequest $msg }
         "setStartup" {
@@ -4992,6 +5017,9 @@ function Show-NativeMenu([int]$x, [int]$y) {
         claudeSummary        = [string]$snapshot.ClaudeSummary
         claudeRunning        = [bool]$snapshot.ClaudeRunning
         claudeCanControl     = [bool]$snapshot.ClaudeCanControl
+        claudeMode           = [string]$snapshot.ClaudeMode
+        claudeModeReason     = [string]$snapshot.ClaudeModeReason
+        claudeModes          = @($snapshot.ClaudeModes)
         startupEnabled       = (Get-StartupEnabled)
         uiTheme              = [string]$prefs.theme
         notificationsEnabled = [bool]$prefs.notifications
@@ -5038,7 +5066,7 @@ $script:nativeUiTimer.Start()
 try {
     if (Test-Path -LiteralPath $lgClaudeConfigPath) {
         $prefsStart = Get-UiPrefs
-        if ([bool]$prefsStart.autoStartGateways) {
+        if ([bool]$prefsStart.autoStartGateways -and (Get-ClaudeDesktopModeState).Mode -eq 'api') {
             $null = Start-ClaudeControl 'start'
         } else {
             Write-TrayLog '[claude] 已关闭“启动时自动启动网关”，启动阶段仅检测状态。'

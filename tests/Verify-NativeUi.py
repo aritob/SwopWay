@@ -19,7 +19,7 @@ from gateway.claude.secrets import write_dpapi_store
 
 
 def run():
-    ui = ROOT / "runtime" / "ui" / "LiteGateway.NativeUi.exe"
+    ui = Path(os.environ.get("LITE_GATEWAY_TEST_UI", ROOT / "runtime" / "ui" / "LiteGateway.NativeUi.exe"))
     gateway = ROOT / "runtime" / "gateway" / "lite-gateway.exe"
     if not ui.is_file() or not gateway.is_file():
         raise AssertionError("build artifacts are missing")
@@ -156,6 +156,22 @@ def run():
             send(type="codexStatusPush", ok=True, currentProvider="openai", gatewayOnline=False, message="switched")
             send(type="codexStatusPush", ok=True, currentProvider="lite_gateway", gatewayOnline=True, message="switched")
 
+            send(type="uiTestCommand", text="claudeSwitchMode")
+            claude_switch = wait_for("claudeSwitchMode")
+            assert claude_switch.get("modeId") == "api" and claude_switch.get("requestId", 0) > 0
+            send(type="claudeModeResult", requestId=claude_switch["requestId"], ok=True,
+                 claudeMode="api", claudeSummary="fixture ready", claudeCanControl=True)
+            result_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeModeResult")
+            assert result_event.get("ok") is True and result_event.get("claudeMode") == "api"
+            send(type="claudeStatusPush", ok=True, claudeMode="official", claudeSummary="Claude账号登录",
+                 claudeRunning=False, claudeCanControl=False)
+            push_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeStatusPush")
+            assert push_event.get("claudeMode") == "official" and push_event.get("text") == "Claude账号登录" and push_event.get("enabled") is False
+            send(type="claudeStatusPush", ok=True, claudeMode="api", claudeSummary="fixture ready",
+                 claudeRunning=True, claudeCanControl=True)
+            push_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeStatusPush")
+            assert push_event.get("claudeMode") == "api" and push_event.get("text") == "fixture ready" and push_event.get("enabled") is True
+
             send(type="uiTestCommand", text="codexImmediateSave")
             save_msg = wait_for("settingsSave")
             assert save_msg.get("immediate") is True
@@ -178,7 +194,7 @@ def run():
             assert wait_for("bye")["requestId"] == 71
             proc.wait(timeout=15)
             assert proc.returncode == 0
-            print("PASS: native UI init, isolated settings bridge, concurrent claudeManage, claudeSettings, openClaudeLog, codexStatus, codexManage, setStartup, setUiPrefs, openDir, createShortcut, codexSwitchMode, immediate settingsSave, openCodexLog and quit handshake")
+            print("PASS: native UI init, isolated settings bridge, concurrent claudeManage, claudeSettings, claudeSwitchMode/result/status push, openClaudeLog, codexStatus, codexManage, setStartup, setUiPrefs, openDir, createShortcut, codexSwitchMode, immediate settingsSave, openCodexLog and quit handshake")
         finally:
             if proc.poll() is None:
                 proc.terminate()

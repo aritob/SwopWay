@@ -11,6 +11,8 @@ public sealed partial class HomeView : UserControl
     private bool hasValidClaudeStatus;
     private bool claudeBusy;
     private bool claudeRunning;
+    private bool claudeCanControl;
+    private string claudeMode = "api";
     private bool codexBusy;
     private bool syncingPrefs;
     private string codexCurrentProvider = "";
@@ -86,12 +88,40 @@ public sealed partial class HomeView : UserControl
         if (string.IsNullOrEmpty(result.ClaudeSummary)) return;
         hasValidClaudeStatus = true;
         claudeRunning = result.ClaudeRunning;
-        ClaudeStatusText.Text = result.ClaudeSummary;
-        ClaudeHealthyIcon.Visibility = claudeRunning ? Visibility.Visible : Visibility.Collapsed;
-        ClaudeStoppedIcon.Visibility = claudeRunning ? Visibility.Collapsed : Visibility.Visible;
-        if (result.ClaudePort > 0)
-            ClaudePortText.Text = $"127.0.0.1:{result.ClaudePort} · 仅限本机访问";
-        ClaudeManageButton.Content = claudeRunning ? "重启网关" : "启动网关";
+        claudeMode = string.IsNullOrEmpty(result.ClaudeMode) ? "api" : result.ClaudeMode;
+        claudeCanControl = string.IsNullOrEmpty(result.ClaudeMode) || result.ClaudeCanControl;
+        ClaudeHealthyIcon.Visibility = Visibility.Collapsed;
+        ClaudeStoppedIcon.Visibility = Visibility.Collapsed;
+        ClaudeWarningIcon.Visibility = Visibility.Collapsed;
+        if (claudeMode == "official")
+        {
+            ClaudeHealthyIcon.Visibility = Visibility.Visible;
+            ClaudeStatusText.Text = "Claude账号登录";
+            ClaudeStatusHint.Text = "";
+            ClaudePortText.Text = "由 Claude 原生管理";
+            ClaudeManageButton.Content = "启动网关";
+            ToolTipService.SetToolTip(ClaudeManageButton, "Claude账号登录无需本地网关");
+        }
+        else if (claudeMode is "policy" or "unmanaged" or "corrupt")
+        {
+            ClaudeWarningIcon.Visibility = Visibility.Visible;
+            ClaudeStatusText.Text = result.ClaudeSummary;
+            ClaudeStatusHint.Text = result.ClaudeModeReason;
+            ClaudePortText.Text = "由 Claude 桌面应用管理";
+            ClaudeManageButton.Content = "启动网关";
+            ToolTipService.SetToolTip(ClaudeManageButton, result.ClaudeModeReason);
+        }
+        else
+        {
+            ClaudeStatusText.Text = result.ClaudeSummary;
+            ClaudeStatusHint.Text = "API接入";
+            ClaudeHealthyIcon.Visibility = claudeRunning ? Visibility.Visible : Visibility.Collapsed;
+            ClaudeStoppedIcon.Visibility = claudeRunning ? Visibility.Collapsed : Visibility.Visible;
+            ClaudePortText.Text = $"127.0.0.1:{(result.ClaudePort > 0 ? result.ClaudePort : 4100)} · 仅限本机访问";
+            ClaudeManageButton.Content = claudeRunning ? "重启网关" : "启动网关";
+            ToolTipService.SetToolTip(ClaudeManageButton, claudeRunning ? "重启 Claude Code 本地网关" : "启动 Claude Code 本地网关");
+        }
+        ClaudeManageButton.IsEnabled = claudeMode == "api" && claudeCanControl && !claudeBusy;
     }
 
     public void ApplyCodexState(UiMessage message)
@@ -163,6 +193,8 @@ public sealed partial class HomeView : UserControl
 
     internal Task TriggerClaudeManageForTest() => ManageClaudeAsync();
 
+    internal (string Status, bool Enabled) ClaudeCardForTest() => (ClaudeStatusText.Text, ClaudeManageButton.IsEnabled);
+
     internal Task TriggerCodexManageForTest() => ManageCodexAsync();
 
     private async Task ManageClaudeAsync()
@@ -188,7 +220,7 @@ public sealed partial class HomeView : UserControl
         finally
         {
             claudeBusy = false;
-            ClaudeManageButton.IsEnabled = true;
+            ClaudeManageButton.IsEnabled = claudeMode == "api" && claudeCanControl;
         }
     }
 
@@ -421,6 +453,15 @@ public sealed partial class HomeView : UserControl
         ApplyClaudeStatus(new UiMessage { Ok = true, ClaudeSummary = "网关部分可用 (2/3)", ClaudePort = 4100, ClaudeRunning = true });
         ClaudeSettingsView.Require((ClaudeStatusText?.Text ?? "") == "网关部分可用 (2/3)",
             "home preserves Claude degraded ratio");
+        ApplyClaudeStatus(new UiMessage { Ok = true, ClaudeMode = "api", ClaudeSummary = "网关已停止", ClaudeCanControl = true });
+        ClaudeSettingsView.Require(ClaudeStatusText?.Text == "网关已停止" && ClaudeStatusHint.Text == "API接入" && ClaudeManageButton?.IsEnabled == true,
+            "home enables stopped Claude API gateway");
+        ApplyClaudeStatus(new UiMessage { Ok = true, ClaudeMode = "official", ClaudeSummary = "Claude账号登录" });
+        ClaudeSettingsView.Require(ClaudeStatusText?.Text == "Claude账号登录" && ClaudePortText?.Text == "由 Claude 原生管理" && ClaudeManageButton?.IsEnabled == false,
+            "home disables gateway in Claude account mode");
+        ApplyClaudeStatus(new UiMessage { Ok = true, ClaudeMode = "unmanaged", ClaudeSummary = "外部推理配置", ClaudeModeReason = "受保护" });
+        ClaudeSettingsView.Require(ClaudeWarningIcon.Visibility == Visibility.Visible && ClaudeStatusHint.Text == "受保护" && ClaudeManageButton?.IsEnabled == false,
+            "home warns and disables gateway for unmanaged Claude configuration");
         ClaudeSettingsView.Require(Feedback.Visibility == Visibility.Collapsed,
             "home hidden InfoBar collapses");
         string ver = AppVersionText?.Text ?? "";

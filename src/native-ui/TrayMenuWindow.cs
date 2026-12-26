@@ -28,6 +28,7 @@ public sealed class TrayMenuWindow : Window
     private MenuFlyout? menu;
     private MenuFlyoutSubItem? menuSubmenu;
     private MenuFlyoutSubItem? menuClaudeSubmenu;
+    private MenuFlyoutSubItem? menuClaudeModeSubmenu;
     private MenuFlyoutSubItem? menuCodexModeSubmenu;
     private bool menuOpen;
     private bool anchorReady;
@@ -41,6 +42,7 @@ public sealed class TrayMenuWindow : Window
     private static MenuFlyout? hookFlyout;
     private static MenuFlyoutSubItem? hookSubmenu;
     private static MenuFlyoutSubItem? hookClaudeSubmenu;
+    private static MenuFlyoutSubItem? hookClaudeModeSubmenu;
     private static MenuFlyoutSubItem? hookCodexModeSubmenu;
     private static IntPtr mouseHook;
     private static LowLevelMouseProc? mouseProc;
@@ -242,6 +244,7 @@ public sealed class TrayMenuWindow : Window
         hookRequestId = requestId;
         hookSubmenu = menuSubmenu;
         hookClaudeSubmenu = menuClaudeSubmenu;
+        hookClaudeModeSubmenu = menuClaudeModeSubmenu;
         hookCodexModeSubmenu = menuCodexModeSubmenu;
         mouseProc = OnLowLevelMouse;
         mouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, GetModuleHandle(null), 0);
@@ -265,6 +268,7 @@ public sealed class TrayMenuWindow : Window
         hookFlyout = null;
         hookSubmenu = null;
         hookClaudeSubmenu = null;
+        hookClaudeModeSubmenu = null;
         hookCodexModeSubmenu = null;
         hookRequestId = 0;
         mouseProc = null;
@@ -286,7 +290,7 @@ public sealed class TrayMenuWindow : Window
                 owner.DispatcherQueue.TryEnqueue(() =>
                 {
                     if (!ReferenceEquals(hookOwner, owner) || !ReferenceEquals(hookFlyout, flyout)) return;
-                    if (CollapseSubmenu(hookCodexModeSubmenu) || CollapseSubmenu(hookSubmenu) || CollapseSubmenu(hookClaudeSubmenu)) return;
+                    if (CollapseSubmenu(hookClaudeModeSubmenu) || CollapseSubmenu(hookCodexModeSubmenu) || CollapseSubmenu(hookSubmenu) || CollapseSubmenu(hookClaudeSubmenu)) return;
                     owner.DismissFromHook(flyout, hookRequestId);
                 });
                 return (IntPtr)1;
@@ -379,10 +383,12 @@ public sealed class TrayMenuWindow : Window
             SchedulePromotePopups,
             out MenuFlyoutSubItem claudeMenu,
             out MenuFlyoutSubItem codexMenu,
-            out MenuFlyoutSubItem? codexModeMenu);
+            out MenuFlyoutSubItem? codexModeMenu,
+            out MenuFlyoutSubItem? claudeModeMenu);
         menuClaudeSubmenu = claudeMenu;
         menuSubmenu = codexMenu;
         menuCodexModeSubmenu = codexModeMenu;
+        menuClaudeModeSubmenu = claudeModeMenu;
         return flyout;
     }
 
@@ -393,7 +399,8 @@ public sealed class TrayMenuWindow : Window
         Action onPromote,
         out MenuFlyoutSubItem claudeMenu,
         out MenuFlyoutSubItem codexMenu,
-        out MenuFlyoutSubItem? codexModeMenu)
+        out MenuFlyoutSubItem? codexModeMenu,
+        out MenuFlyoutSubItem? claudeModeMenu)
     {
         var flyout = new MenuFlyout();
 
@@ -401,13 +408,14 @@ public sealed class TrayMenuWindow : Window
         AutomationProperties.SetName(claudeMenu, "Claude Code");
         claudeMenu.Loaded += (_, _) => onPromote();
         claudeMenu.PointerEntered += (_, _) => onPromote();
-        string claudeSummary = string.IsNullOrEmpty(message.ClaudeSummary) ? "正在检查…" : message.ClaudeSummary;
+        string claudeSummary = message.ClaudeMode == "official" ? "Claude账号登录"
+            : string.IsNullOrEmpty(message.ClaudeSummary) ? "正在检查…" : message.ClaudeSummary;
         claudeMenu.Items.Add(new MenuFlyoutItem { Text = "状态：" + claudeSummary, IsEnabled = false });
-        bool claudeRunning = message.ClaudeRunning;
+        bool claudeRunning = message.ClaudeMode != "official" && message.ClaudeRunning;
         var claudeAction = new MenuFlyoutItem
         {
             Text = claudeRunning ? "重启网关" : "启动网关",
-            IsEnabled = message.ClaudeCanControl
+            IsEnabled = message.ClaudeMode != "official" && message.ClaudeCanControl
         };
         claudeAction.Click += (_, _) => onCommand(flyout, new UiMessage
         {
@@ -416,6 +424,28 @@ public sealed class TrayMenuWindow : Window
             Action = claudeRunning ? "claudeRestart" : "claudeStart"
         });
         claudeMenu.Items.Add(claudeAction);
+        claudeModeMenu = null;
+        if ((message.ClaudeModes?.Count ?? 0) > 0)
+        {
+            claudeMenu.Items.Add(new MenuFlyoutSeparator());
+            var modeMenu = new MenuFlyoutSubItem { Text = "运行模式" };
+            AutomationProperties.SetName(modeMenu, "运行模式");
+            modeMenu.Loaded += (_, _) => onPromote();
+            modeMenu.PointerEntered += (_, _) => onPromote();
+            foreach (MenuEntry entry in message.ClaudeModes!)
+            {
+                var item = new ToggleMenuFlyoutItem { Text = entry.Label, IsChecked = entry.Checked, IsEnabled = entry.Enabled };
+                if (!string.IsNullOrEmpty(entry.Reason)) ToolTipService.SetToolTip(item, entry.Reason);
+                AutomationProperties.SetName(item, string.IsNullOrEmpty(entry.Reason) ? entry.Label : entry.Label + "，" + entry.Reason);
+                item.Click += (_, _) => onCommand(flyout, new UiMessage
+                {
+                    Type = "menuCommand", RequestId = requestId, Action = "claudeMode", Provider = entry.ModeId, Label = entry.Label
+                });
+                modeMenu.Items.Add(item);
+            }
+            claudeModeMenu = modeMenu;
+            claudeMenu.Items.Add(modeMenu);
+        }
         flyout.Items.Add(claudeMenu);
 
         codexMenu = new MenuFlyoutSubItem { Text = "Codex" };
@@ -519,14 +549,18 @@ public sealed class TrayMenuWindow : Window
         var apiOnline = new UiMessage
         {
             ClaudeSummary = "网关运行中", ClaudeRunning = true, ClaudeCanControl = true,
+            ClaudeMode = "api", ClaudeModes = modes,
             CurrentProvider = "lite_gateway", GatewayOnline = true, Modes = modes
         };
-        BuildMenuCore(apiOnline, 1, (_, _) => { }, () => { }, out var claudeOn, out var codexOn, out var modeOn);
-        ClaudeSettingsView.Require(claudeOn.Items.Count == 2 &&
+        BuildMenuCore(apiOnline, 1, (_, _) => { }, () => { }, out var claudeOn, out var codexOn, out var modeOn, out var claudeModeOn);
+        ClaudeSettingsView.Require(claudeOn.Items.Count == 4 &&
             ((MenuFlyoutItem)claudeOn.Items[0]).Text == "状态：网关运行中" &&
             ((MenuFlyoutItem)claudeOn.Items[1]).Text == "重启网关" &&
-            claudeOn.Items[1].IsEnabled,
-            "Claude tray submenu has 2 symmetric items when running");
+            claudeOn.Items[1].IsEnabled && claudeOn.Items.All(i => i is not ToggleMenuFlyoutItem) &&
+            claudeOn.Items[2] is MenuFlyoutSeparator && claudeModeOn is not null &&
+            ReferenceEquals(claudeOn.Items[3], claudeModeOn) && claudeModeOn.Text == "运行模式" &&
+            claudeModeOn.Items.Count == 2 && claudeModeOn.Items.All(i => i is ToggleMenuFlyoutItem),
+            "Claude tray submenu aligns top items and nests modes under 运行模式");
         ClaudeSettingsView.Require(codexOn.Items.Count == 4 &&
             ((MenuFlyoutItem)codexOn.Items[0]).Text == "状态：网关运行中" &&
             ((MenuFlyoutItem)codexOn.Items[1]).Text == "重启网关" &&
@@ -541,10 +575,11 @@ public sealed class TrayMenuWindow : Window
         var apiStopped = new UiMessage
         {
             ClaudeSummary = "网关已停止", ClaudeRunning = false, ClaudeCanControl = true,
+            ClaudeMode = "api", ClaudeModes = modes,
             CurrentProvider = "lite_gateway", GatewayOnline = false, Modes = modes
         };
-        BuildMenuCore(apiStopped, 2, (_, _) => { }, () => { }, out var claudeOff, out var codexOff, out var modeOff);
-        ClaudeSettingsView.Require(claudeOff.Items.Count == 2 &&
+        BuildMenuCore(apiStopped, 2, (_, _) => { }, () => { }, out var claudeOff, out var codexOff, out var modeOff, out var claudeModeOff);
+        ClaudeSettingsView.Require(claudeOff.Items.Count == 4 && claudeModeOff is not null &&
             ((MenuFlyoutItem)claudeOff.Items[0]).Text == "状态：网关已停止" &&
             ((MenuFlyoutItem)claudeOff.Items[1]).Text == "启动网关" &&
             claudeOff.Items[1].IsEnabled &&
@@ -556,11 +591,13 @@ public sealed class TrayMenuWindow : Window
 
         var official = new UiMessage
         {
-            ClaudeSummary = "网关运行中", ClaudeRunning = true, ClaudeCanControl = true,
+            ClaudeMode = "official", ClaudeSummary = "Claude账号登录", ClaudeRunning = false, ClaudeCanControl = false, ClaudeModes = modes,
             CurrentProvider = "openai", GatewayOnline = false, Modes = modes
         };
-        BuildMenuCore(official, 3, (_, _) => { }, () => { }, out _, out var codexOfficial, out var modeOfficial);
-        ClaudeSettingsView.Require(((MenuFlyoutItem)codexOfficial.Items[0]).Text == "状态：ChatGPT账号登录" &&
+        BuildMenuCore(official, 3, (_, _) => { }, () => { }, out var claudeOfficial, out var codexOfficial, out var modeOfficial, out var claudeModeOfficial);
+        ClaudeSettingsView.Require(((MenuFlyoutItem)claudeOfficial.Items[0]).Text == "状态：Claude账号登录" &&
+            !claudeOfficial.Items[1].IsEnabled && claudeModeOfficial is not null &&
+            ((MenuFlyoutItem)codexOfficial.Items[0]).Text == "状态：ChatGPT账号登录" &&
             ((MenuFlyoutItem)codexOfficial.Items[1]).Text == "启动网关" &&
             !codexOfficial.Items[1].IsEnabled &&
             modeOfficial is not null && modeOfficial.Items.Count == 2,

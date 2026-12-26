@@ -15,6 +15,8 @@ public partial class App : Application
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudePending = [];
     private int claudeSettingsRequestId;
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudeSettingsPending = [];
+    private int claudeModeRequestId;
+    private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudeModePending = [];
     private int codexStatusRequestId;
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> codexStatusPending = [];
     private int codexManageRequestId;
@@ -86,6 +88,7 @@ public partial class App : Application
                 GatewayOnline = true,
                 ClaudeStatus = "healthy", ClaudeSummary = "网关运行中",
                 ClaudePort = 4100, ClaudeRunning = true, ClaudeCanControl = true,
+                ClaudeMode = "api",
                 StartupEnabled = false,
                 UiTheme = Environment.GetCommandLineArgs().Contains("--preview-theme=dark") ? "dark"
                     : Environment.GetCommandLineArgs().Contains("--preview-theme=light") ? "light" : "system",
@@ -138,6 +141,12 @@ public partial class App : Application
                 break;
             case "claudeSettingsResult":
                 if (claudeSettingsPending.Remove(message.RequestId, out var settingsCompletion)) settingsCompletion.TrySetResult(message);
+                break;
+            case "claudeModeResult":
+                if (claudeModePending.Remove(message.RequestId, out var claudeModeCompletion)) claudeModeCompletion.TrySetResult(message);
+                break;
+            case "claudeStatusPush":
+                settings?.OnClaudeStatusPush(message);
                 break;
             case "codexStatusResult":
                 if (codexStatusPending.Remove(message.RequestId, out var codexCompletion)) codexCompletion.TrySetResult(message);
@@ -331,6 +340,23 @@ public partial class App : Application
             return await completion.Task;
         }
         finally { app.shortcutPending.Remove(id); }
+    }
+
+    public static async Task<UiMessage> SwitchClaudeModeAsync(string modeId)
+    {
+        App app = instance ?? throw new InvalidOperationException("应用未初始化。");
+        if (IsPreview)
+            return new UiMessage { Ok = true, ClaudeMode = modeId, ClaudeRunning = modeId == "api",
+                ClaudeCanControl = modeId == "api", ClaudePort = 4100,
+                ClaudeSummary = modeId == "api" ? "网关运行中" : "Claude账号登录",
+                Message = modeId == "api" ? "已切换为 API接入（预览）。" : "已切换为 Claude账号登录（预览）。" };
+        if (app.bridge is null) return new UiMessage { Ok = false, Message = "托盘未连接。" };
+        int id = ++app.claudeModeRequestId;
+        var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.claudeModePending[id] = completion;
+        app.bridge.Send(new UiMessage { Type = "claudeSwitchMode", RequestId = id, ModeId = modeId });
+        try { return await completion.Task; }
+        finally { app.claudeModePending.Remove(id); }
     }
 
     public static async Task<UiMessage> SwitchCodexModeAsync(string modeId)

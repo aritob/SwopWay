@@ -79,17 +79,32 @@ def run():
                                encoding="utf-8", capture_output=True, timeout=30)
             assert p.returncode == 0, (action, p.returncode)
             assert "fixture-legacy" not in p.stdout + p.stderr
+            assert "test-local-master" not in p.stdout + p.stderr
             reply = json.loads(p.stdout)
             assert reply["ok"], (action, reply.get("error", {}).get("code"))
             return reply["data"]
 
         listing = bridge("list", {})
+        assert listing["master_valid"]
         assert any(m["pending"] for m in listing["models"])
         bridge("confirm", {"version": listing["version"]})
         listing = bridge("list", {})
         bridge("save_model", {"version": listing["version"], "alias": "claude-added", "upstream_model": "added",
                "api_base": "https://added.example.test", "timeout_seconds": "30", "api_key": "fixture-added"})
         assert len(bridge("list", {})["models"]) == 3
+        desktop_library = tmp / "desktop-library"
+        location = {"library_dir": str(desktop_library)}
+        assert bridge("get_mode", location)["mode"] == "official"
+        created = bridge("switch_mode", {**location, "target_mode": "api"})
+        assert created["created"] and bridge("get_mode", location)["mode"] == "api"
+        entry_path = desktop_library / (created["entry_id"] + ".json")
+        entry_before = entry_path.read_bytes()
+        assert json.loads(entry_before)["inferenceGatewayApiKey"] == "test-local-master"
+        assert bridge("switch_mode", {**location, "target_mode": "official"})["changed"]
+        assert bridge("get_mode", location)["mode"] == "official" and entry_path.read_bytes() == entry_before
+        assert bridge("switch_mode", {**location, "target_mode": "api"})["entry_id"] == created["entry_id"]
+        assert entry_path.read_bytes() == entry_before
+        print("PASS: packaged Claude desktop bridge creation, preservation and reuse", flush=True)
         check = subprocess.run([str(EXE), "claude", "--config", str(config), "--check"], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
         assert check.returncode == 0

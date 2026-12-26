@@ -1,6 +1,6 @@
 # Lite Gateway for AI Agent
 
-面向 Windows 10/11 的统一桌面托盘与 WinUI 3 设置中心，以「单壳、共底座、双引擎」方式在同一套本地应用内独立管理 **Claude Code** 与 **Codex** 两套本机回环网关（当前版本 `v2.21`）。
+面向 Windows 10/11 的统一桌面托盘与 WinUI 3 设置中心，以「单壳、共底座、双引擎」方式在同一套本地应用内独立管理 **Claude Code** 与 **Codex** 两套本机回环网关（当前版本 `v2.23`）。
 
 | 引擎 | 默认监听地址 | 协议接口 | 凭据存储位置 |
 |---|---|---|---|
@@ -13,7 +13,8 @@
 - **保存即免重启热重载**：
   - **Claude Code**：保存/删除/排序模型、确认旧 Key 关联或修改主口令后，通过 `/control/reload` 与不可变运行快照自动热重载生效，无需重启网关或弹窗确认。
   - **Codex**：通过代次热切换机制实时生效，支持在「API接入」与「ChatGPT账号登录」之间快速切换。
-- **原生 Windows 11 体验**：Mica 深浅色主题自适应、左侧导航设置中心（`主页` / `Claude Code` / `Codex`）、对称右键托盘菜单（含 Codex 三级「运行模式」子菜单、置顶与 `Esc` 收起）以及可在设置中静音的桌面通知。
+- **Claude 模式切换**：在「Claude账号登录」与「API接入」之间切换；自动管理本机网关和 Claude 桌面应用的第三方推理选择，保留已有条目并保护策略托管与外部配置。
+- **原生 Windows 11 体验**：Mica 深浅色主题自适应、左侧导航设置中心（`主页` / `Claude Code` / `Codex`）、对称右键托盘菜单（两侧均含三级「运行模式」子菜单、置顶与 `Esc` 收起）以及可在设置中静音的桌面通知。
 - **新电脑开箱即用**：提供用户目录免管理员安装的 Inno Setup 安装包与绿色便携包；支持 Claude Code 首次启动零命令行初始化主口令，以及在主页一键管理开机自启动、开始菜单与桌面快捷方式。
 - **UI 与宿主单通道收口**：WinUI 3 进程仅作为纯粹展示与交互层，全部配置读写、日志打开与网关控制均经单一 `UiBridge` stdio 通道交由托盘宿主串行调度。
 
@@ -45,10 +46,10 @@ runtime/gateway/lite-gateway.exe
 
 ### 下载与安装
 
-从 GitHub Releases 下载对应版本的发布包（如 `v2.21`）：
+从 GitHub Releases 下载对应版本的发布包（如 `v2.23`）：
 
-- **安装包（推荐）**：`LiteGateway-Setup-v2.21-x64.exe`（默认安装至用户目录，无需管理员权限）
-- **便携包**：`LiteGateway-Portable-v2.21-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
+- **安装包（推荐）**：`LiteGateway-Setup-v2.23-x64.exe`（默认安装至用户目录，无需管理员权限）
+- **便携包**：`LiteGateway-Portable-v2.23-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
 
 ### 首次配置
 
@@ -56,8 +57,8 @@ runtime/gateway/lite-gateway.exe
   1. 打开设置中心 → 左侧进入 **Claude Code** 页；
   2. 点击右上角 `…` → **初始化主口令**，设置你的本地主口令；
   3. 点击 **新增模型**，填写模型别名、上游地址、上游模型名与 API Key 并保存；
-  4. 点击 **启动网关**；
-  5. 在 Claude Code 运行环境中设置 `ANTHROPIC_BASE_URL=http://127.0.0.1:4100` 及对应主口令即可。
+  4. 在右上角 `…` 或托盘右键「运行模式」中选择 **API接入**，自动启动网关并选择或创建 Claude 桌面应用条目；选择 **Claude账号登录** 可停用该条目并停止网关；
+  5. 如在其他 Claude Code 运行环境中使用，可设置 `ANTHROPIC_BASE_URL=http://127.0.0.1:4100` 及对应主口令。
 - **Codex**：
   1. 打开设置中心 → 左侧进入 **Codex** 页；
   2. 新增第三方提供商与模型并填入 API Key（保存即生效）；
@@ -71,10 +72,10 @@ runtime/gateway/lite-gateway.exe
 ## 安全与凭据边界
 
 - **严格本机回环**：两个网关仅绑定 `127.0.0.1`，禁用代理头转发与上游重定向，统一 `128 MiB` 请求体与非流式响应体上限。
-- **DPAPI 加密隔离**：所有受管第三方 API Key、主口令与控制令牌均使用当前用户 Windows DPAPI 加密存储（`secrets.dpapi` 与 `lite-gateway\secure.json`），不落盘明文、不进入命令行参数、日志或 Git。
+- **DPAPI 加密隔离**：网关凭据库中的第三方 API Key、主口令与控制令牌使用当前用户 Windows DPAPI 加密存储，不进入命令行参数、日志或 Git。为供 Claude 桌面应用访问本机网关，自动创建的桌面推理条目按其配置格式保存本机主口令；请勿分享该配置条目。
 - **本机控制面隔离**：`/control/*` 控制接口使用独立控制令牌（与业务口令隔离）；停止或重启进程前严格核验 PID、启动时间、用户 SID、可执行文件路径与命令行，绝不误杀未知监听进程。
 - **回环令牌说明**：Codex 桌面客户端需要读取本机回环令牌以访问 `http://127.0.0.1:4200/v1`，该随机令牌在 `config.toml` 内仅写入 `[model_providers.lite_gateway].experimental_bearer_token`（同时以 DPAPI 保存），绝不发送至外部上游。
-- **非托管段与官方模式保护**：Codex 严格区分托管与非托管 `[model_providers.*]` 配置段，不会读取、修改或接管用户自行维护的第三方段，也不会读取 `auth.json`。
+- **非托管段与官方模式保护**：Codex 严格区分托管与非托管 `[model_providers.*]` 配置段；Claude 桌面应用的企业策略或外部第三方推理配置不会被覆盖。已有本机条目原样复用，修改主口令后需在该条目中同步更新口令。
 - **事务与退出保护**：退出前会保护正在进行的配置写入并确认未保存草稿；发生异常中断时可通过 DPAPI 保护的事务备份恢复。
 
 ## 从源码构建与验证（开发者）
@@ -101,8 +102,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 ```
 
 产物输出至 `dist/`（已被 `.gitignore` 排除，不入库）：
-- `dist\LiteGateway-Setup-v2.21-x64.exe`
-- `dist\LiteGateway-Portable-v2.21-win-x64.zip`
+- `dist\LiteGateway-Setup-v2.23-x64.exe`
+- `dist\LiteGateway-Portable-v2.23-win-x64.zip`
 
 ### 运行全量测试
 
@@ -110,7 +111,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\Run-AllTests.ps1 -Python <python.exe>
 ```
 
-测试全部在临时目录、虚构凭据和非生产回环端口下运行，涵盖 PowerShell 编码与语法、Codex 凭据策略、Claude / Codex Python 单元测试、宿主回归（`T01–T37`）、桌面重载与热切换自测、Claude 控制器安全与代理绕过、WinUI 3 三档自测、`Verify-NativeUi.py` 协议握手与 `Verify-Packaged.py` 打包版双进程集成。
+测试全部在临时目录、虚构凭据和非生产回环端口下运行，涵盖 PowerShell 编码与语法、Codex 凭据策略、Claude / Codex Python 单元测试、宿主回归（`T01–T38`）、桌面重载与热切换自测、Claude 控制器安全与代理绕过、WinUI 3 三档自测、`Verify-NativeUi.py` 协议握手与 `Verify-Packaged.py` 打包版双进程集成。
 
 只读检查 Claude Code 配置示例命令（切勿将真实密钥或主口令放入命令行）：
 

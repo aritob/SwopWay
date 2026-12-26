@@ -62,6 +62,7 @@ class UiBridgeTests(unittest.TestCase):
     def test_list_returns_presence_only(self):
         reply = self.request("list")
         self.assertTrue(reply["ok"])
+        self.assertTrue(reply["data"]["master_valid"])
         self.assertEqual(len(reply["data"]["models"]), 2)
         self.assertTrue(all(row["has_key"] for row in reply["data"]["models"]))
         serialized = json.dumps(reply)
@@ -69,6 +70,14 @@ class UiBridgeTests(unittest.TestCase):
         self.assertNotIn("fixture-provider-one", serialized)
         self.assertEqual(reply["data"]["models"][0]["timeout_seconds"], "300.0")
         self.assertEqual(len(reply["data"]["presets"]), 4)
+
+    def test_list_reports_invalid_master_without_exposing_it(self):
+        payload = dict(self.payload, master_key="invalid\nfixture-master")
+        write_dpapi_store(self.secrets, payload)
+        reply = self.request("list")
+        self.assertTrue(reply["ok"])
+        self.assertFalse(reply["data"]["master_valid"])
+        self.assertNotIn("fixture-master", json.dumps(reply))
 
     def test_supplier_name_round_trips_without_changing_connection_fields(self):
         before = self.secrets.read_bytes()

@@ -55,6 +55,18 @@ public sealed partial class ClaudeSettingsView : UserControl
             "default dialog styles");
         Require(Feedback.Visibility == Visibility.Collapsed, "Claude hidden InfoBar collapses");
         Require(GatewayActions.Children.Count == 4, "Claude top card has 4 action controls including more menu");
+        Require(ClaudeModeOfficialItem is not null && ClaudeModeApiItem is not null, "Claude mode menu items loaded");
+        liveLoaded = true;
+        ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "api", ClaudeSummary = "网关运行中", ClaudeRunning = true, ClaudeCanControl = true });
+        Require(GatewayStatus.Text == "网关运行中" && StatusHint.Text == "API接入" && RestartButton.IsEnabled, "Claude API online card");
+        ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "api", ClaudeSummary = "网关已停止", ClaudeCanControl = true });
+        Require(GatewayStatus.Text == "网关已停止" && RestartButton.IsEnabled, "Claude API stopped card");
+        ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "official", ClaudeSummary = "Claude账号登录" });
+        OnClaudeMoreOpening(this, EventArgs.Empty);
+        Require(GatewayStatus.Text == "Claude账号登录" && !RestartButton.IsEnabled && ClaudeModeOfficialItem?.IsChecked == true, "Claude official mode card and menu");
+        ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "unmanaged", ClaudeSummary = "外部推理配置", ClaudeModeReason = "受保护" });
+        OnClaudeMoreOpening(this, EventArgs.Empty);
+        Require(WarningIcon.Visibility == Visibility.Visible && !RestartButton.IsEnabled && ClaudeModeApiItem?.IsEnabled == false, "Claude unmanaged card and disabled menu");
         Require(RootLayout.ActualWidth > 0 && RootLayout.ActualHeight > 0, "Claude layout loaded");
     }
 

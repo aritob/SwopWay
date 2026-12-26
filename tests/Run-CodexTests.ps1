@@ -5328,6 +5328,7 @@ Run-Case "T19" {
     Assert-True (-not [bool]$unknown.Ok -and -not [bool]$unknown.Stopped) 'unknown Claude listener is not stopped'
 
     function Get-MenuSnapshot { return @{ ModeItems = @(@{ ModeId = 'api' }); Items = @() } }
+    function Get-ClaudeDesktopModeState { return @{ Mode = 'api'; CanSwitch = $true; Reason = ''; ModeItems = @() } }
     $script:claudeStatus = @{ Status = 'healthy'; Summary = 'fixture'; Running = $true; CanControl = $true }
     $unified = Get-UnifiedMenuSnapshot
     Assert-True (@($unified.ModeItems).Count -eq 1 -and $unified.ClaudeRunning -and $unified.ClaudeSummary -eq 'fixture') 'unified snapshot includes both engines'
@@ -5502,6 +5503,7 @@ Run-Case "T22" {
 
 # ================================================================ T23
 Run-Case "T23" {
+    Add-Type -AssemblyName System.Windows.Forms
     $fixedTooltip = "Lite Gateway for AI Agent"
     $fx = Initialize-Case "T23-hover"
     Set-TestTrayIcon
@@ -5552,6 +5554,7 @@ Run-Case "T23" {
     $script:claudeStatusWaiters = New-Object System.Collections.ArrayList
     $script:claudeQueuedControl = $null
     $script:exitPending = $false
+    function Get-ClaudeDesktopModeState { return @{ Mode = 'api'; CanSwitch = $true; Reason = ''; ModeItems = @() } }
 
     function New-FakeClaudeJob([string]$action, [int]$requestId, [bool]$reply) {
         $box = New-Object psobject -Property @{ Result = $null; Error = ""; Done = $true }
@@ -6288,15 +6291,21 @@ Run-Case "T34" {
     }
 
     # 3. WinForms fallback Build-Menu & WinUI TrayMenuWindow structure symmetry
+    function Get-ClaudeDesktopModeState {
+        return @{ Mode = 'api'; CanSwitch = $true; Reason = ''; ModeItems = @(
+            @{ ModeId = 'official'; Label = 'Claude login'; Enabled = $true; Checked = $false; Reason = '' },
+            @{ ModeId = 'api'; Label = 'API'; Enabled = $true; Checked = $true; Reason = '' }) }
+    }
     $script:claudeStatus = @{ Status = "healthy"; Summary = (Chars @(0x7F51, 0x5173, 0x8FD0, 0x884C, 0x4E2D)); Running = $true; CanControl = $true }
     $script:menu = New-Object System.Windows.Forms.ContextMenuStrip
     Build-Menu
     $claudeItem = $script:menu.Items[0]
     $codexItem = $script:menu.Items[1]
-    Assert-True ($claudeItem.Text -eq "Claude Code" -and $claudeItem.DropDownItems.Count -eq 2) "T34 WinForms Claude Code submenu has 2 items"
+    Assert-True ($claudeItem.Text -eq "Claude Code" -and $claudeItem.DropDownItems.Count -eq 4) "T34 WinForms Claude Code submenu has status, action, separator, and modes"
     $wordRestart = Chars @(0x91CD, 0x542F, 0x7F51, 0x5173)
     $wordRunMode = Chars @(0x8FD0, 0x884C, 0x6A21, 0x5F0F)
     Assert-True ($claudeItem.DropDownItems[1].Text -eq $wordRestart) "T34 WinForms Claude Code shows single restart item when running"
+    Assert-True ($claudeItem.DropDownItems[2] -is [System.Windows.Forms.ToolStripSeparator] -and $claudeItem.DropDownItems[3].Text -eq $wordRunMode -and $claudeItem.DropDownItems[3].DropDownItems.Count -eq 2) "T34 WinForms Claude nests two modes"
     Assert-True ($codexItem.Text -eq "Codex" -and $codexItem.DropDownItems.Count -ge 4) "T34 WinForms Codex submenu has status, action, separator, and mode submenu"
     Assert-True ($codexItem.DropDownItems[2] -is [System.Windows.Forms.ToolStripSeparator]) "T34 WinForms Codex separator separates mode submenu"
     Assert-True ($codexItem.DropDownItems[3].Text -eq $wordRunMode -and $codexItem.DropDownItems[3].DropDownItems.Count -ge 2) "T34 WinForms Codex nests modes under Run Mode submenu"
@@ -6454,6 +6463,7 @@ Run-Case "T37" {
 
     # list -> does not trigger reload
     function Invoke-ClaudeBridge($p, $mut) { return @{ Ok = $true; RawJson = '{"protocol":1,"ok":true,"data":{}}'; BridgeOk = $true; Error = '' } }
+    function Get-ClaudeDesktopModeState { return @{ Mode = 'api'; CanSwitch = $true; Reason = ''; ModeItems = @() } }
     function Get-ClaudeGatewayIdentity { return @{ State = 'Owned'; Pid = 100; StartTicks = '1'; Port = 4100 } }
     function Get-ClaudeGatewayReadiness($t) { return @{ Reachable = $true; Status = 'healthy'; Summary = 'ok' } }
     function Invoke-ClaudeGatewayReload { $script:testReloadCalls++; return @{ Ok = $true; Error = '' } }
@@ -6480,6 +6490,103 @@ Run-Case "T37" {
     $box4 = @{ Done = $false; Result = $null; Error = '' }
     & $workerSb $box4 'save_model' '{"protocol":1,"action":"save_model","args":{}}' $true $true
     Assert-True ($box4.Result.Ok -and -not $box4.Result.Reloaded -and -not $box4.Result.NeedsRestart -and $script:stoppedReloadCalls -eq 0) "T37 save_model skips reload when Stopped"
+    function Get-ClaudeDesktopModeState { return @{ Mode = 'official'; CanSwitch = $true; Reason = ''; ModeItems = @() } }
+    function Get-ClaudeGatewayIdentity { return @{ State = 'Owned'; Pid = 100; StartTicks = '1'; Port = 4100 } }
+    $box5 = @{ Done = $false; Result = $null; Error = '' }
+    & $workerSb $box5 'save_model' '{"protocol":1,"action":"save_model","args":{}}' $true $true
+    Assert-True ($box5.Result.Ok -and $box5.Result.Mode -eq 'official' -and -not $box5.Result.Reloaded -and $script:stoppedReloadCalls -eq 0) "T37 official mode skips reload even when gateway is owned"
+}
+
+# ================================================================ T38
+Run-Case "T38" {
+    Add-Type -AssemblyName System.Windows.Forms
+    $fx = Initialize-Case "T38-claude-desktop-modes"
+    $script:testHooks = @{ ClaudePolicyManaged = $false }
+    $script:claudeConfigLibraryDir = Join-Path $fx.Dir 'library'
+    New-Item -ItemType Directory -Path $script:claudeConfigLibraryDir | Out-Null
+    function Get-ClaudeGatewayPort { return 4100 }
+    $metaPath = Join-Path $script:claudeConfigLibraryDir '_meta.json'
+    $entryPath = Join-Path $script:claudeConfigLibraryDir 'entry.json'
+    $state = Get-ClaudeDesktopModeState
+    Assert-True ($state.Mode -eq 'official' -and $state.CanSwitch -and $state.ModeItems.Count -eq 2) 'T38 missing library metadata is official'
+    Write-Utf8 $entryPath '{"inferenceProvider":"gateway","inferenceGatewayBaseUrl":"http://localhost:4100/"}'
+    Write-Utf8 $metaPath '{"entries":[{"id":"entry","name":"fixture"}],"appliedId":"entry"}'
+    Assert-True ((Get-ClaudeDesktopModeState).Mode -eq 'api') 'T38 exact loopback entry is API'
+    Write-Utf8 $entryPath '{"inferenceProvider":"gateway","inferenceGatewayBaseUrl":"http://example.test:4100/"}'
+    Assert-True ((Get-ClaudeDesktopModeState).Mode -eq 'unmanaged') 'T38 external entry is unmanaged'
+    Write-Utf8 $entryPath '{"inferenceProvider":"gateway","inferenceGatewayBaseUrl":"http://127.1:4100/"}'
+    Assert-True ((Get-ClaudeDesktopModeState).Mode -eq 'unmanaged') 'T38 abbreviated loopback is not accepted as a managed origin'
+    Write-Utf8 $metaPath '{broken'
+    Assert-True ((Get-ClaudeDesktopModeState).Mode -eq 'corrupt') 'T38 corrupt metadata fails closed'
+    $script:testHooks.ClaudePolicyManaged = $true
+    Assert-True ((Get-ClaudeDesktopModeState).Mode -eq 'policy') 'T38 policy overrides metadata'
+    $script:testHooks.ClaudePolicyManaged = $false
+    Write-Utf8 $metaPath '{"entries":[],"appliedId":null}'
+    $script:claudeJob = $null; $script:claudeStatusWaiters = New-Object System.Collections.ArrayList
+    $script:sentUi = New-Object System.Collections.ArrayList
+    function Send-NativeUi($message) { [void]$script:sentUi.Add($message); return $true }
+    Handle-ClaudeManageRequest @{ action = 'start'; requestId = 1 }
+    Handle-ClaudeManageRequest @{ action = 'restart'; requestId = 2 }
+    Assert-True (@($script:sentUi | Where-Object { $_.type -eq 'claudeManageResult' -and -not $_.ok }).Count -eq 2 -and -not $script:claudeJob) 'T38 official mode rejects start and restart'
+
+    $processImpl = (Get-Command Get-ClaudeDesktopProcesses).ScriptBlock
+    $expected = Join-Path $fx.Dir 'app\Claude.exe'
+    $other = Join-Path $fx.Dir 'cli\Claude.exe'
+    function Get-Process { return @([pscustomobject]@{ Id = 41; Path = $expected }, [pscustomobject]@{ Id = 42; Path = $other }) }
+    $matched = @(& $processImpl @{ ExePath = $expected })
+    Assert-True ($matched.Count -eq 1 -and $matched[0].Id -eq 41) 'T38 matches only the desktop executable path'
+
+    $switchImpl = (Get-Command Invoke-ClaudeModeSwitch).ScriptBlock
+    $script:modeSteps = New-Object System.Collections.ArrayList
+    $script:modeFixture = 'official'; $script:desktopRunning = $true; $script:failStart = $false; $script:failSwitch = $false
+    $script:masterFixture = $true; $script:gatewayFixture = 'Stopped'; $script:failReload = $false
+    function Get-ClaudeDesktopModeState { return @{ Mode = $script:modeFixture; CanSwitch = $true; Reason = ''; ModeItems = @() } }
+    function Get-ClaudeDesktopAppInfo { return @{ ExePath = 'fixture'; IsMsix = $true } }
+    function Get-ClaudeDesktopProcesses($info) { if ($script:desktopRunning) { return @(@{ Id = 41 }) }; return @() }
+    function Get-ClaudeGatewayIdentity { return @{ State = $script:gatewayFixture; Port = 4100 } }
+    function Stop-ClaudeDesktopGracefully($info) { [void]$script:modeSteps.Add('stop-desktop'); return @{ Ok = $true; Error = '' } }
+    function Start-ClaudeDesktop($info) { [void]$script:modeSteps.Add('start-desktop'); return @{ Ok = $true; Error = '' } }
+    function Start-ClaudeGateway { [void]$script:modeSteps.Add('start-gateway'); return @{ Ok = (-not $script:failStart); Error = 'fixture failure' } }
+    function Invoke-ClaudeGatewayReload { [void]$script:modeSteps.Add('reload'); return @{ Ok = (-not $script:failReload); Error = 'fixture failure' } }
+    function Stop-ClaudeGateway { [void]$script:modeSteps.Add('stop-gateway'); return @{ Ok = $true; Error = '' } }
+    function Invoke-ClaudeBridge($request, $mut) {
+        $doc = $request | ConvertFrom-Json
+        if ($doc.action -eq 'list') {
+            [void]$script:modeSteps.Add('preflight')
+            $data = @{ ok = $true; data = @{ initialized = $true; master_valid = $script:masterFixture; models = @(@{ has_key = $true }) } } | ConvertTo-Json -Compress -Depth 5
+            return @{ Ok = $true; BridgeOk = $true; RawJson = $data }
+        }
+        [void]$script:modeSteps.Add('switch')
+        if ($script:failSwitch) { return @{ Ok = $true; BridgeOk = $false; RawJson = '{"error":{"message":"fixture failure"}}' } }
+        return @{ Ok = $true; BridgeOk = $true; RawJson = '{"ok":true}' }
+    }
+    $result = & $switchImpl 'api'
+    Assert-True ($result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,stop-desktop,switch,start-desktop') 'T38 API switch starts gateway before stopping desktop and writing'
+    $script:modeSteps.Clear(); $script:failStart = $true
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway') 'T38 failed gateway start never stops desktop or writes metadata'
+    $script:modeSteps.Clear(); $script:failStart = $false; $script:masterFixture = $false
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight') 'T38 invalid master rejects switch before gateway or desktop changes'
+    $script:modeSteps.Clear(); $script:masterFixture = $true; $script:gatewayFixture = 'Owned'; $script:failReload = $true
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,reload') 'T38 owned gateway reload failure leaves desktop and metadata untouched'
+    $script:modeSteps.Clear(); $script:gatewayFixture = 'Stopped'; $script:failReload = $false
+    $script:modeSteps.Clear(); $script:failStart = $false; $script:failSwitch = $true
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,stop-desktop,switch,start-desktop') 'T38 failed switch restarts previously running desktop'
+    $script:modeSteps.Clear(); $script:failSwitch = $false; $script:modeFixture = 'api'
+    $result = & $switchImpl 'official'
+    Assert-True ($result.Ok -and ($script:modeSteps -join ',') -eq 'stop-desktop,switch,stop-gateway,start-desktop') 'T38 official mode stops gateway after configuration switch'
+    $script:modeSteps.Clear(); $script:desktopRunning = $false
+    $result = & $switchImpl 'official'
+    Assert-True ($result.Ok -and ($script:modeSteps -join ',') -eq 'switch,stop-gateway') 'T38 previously stopped desktop remains stopped'
+
+    $trayWin = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\TrayMenuWindow.cs'))
+    Assert-True ($trayWin.Contains('CollapseSubmenu(hookClaudeModeSubmenu)') -and $trayWin.Contains('modeMenu.PointerEntered += (_, _) => onPromote();')) 'T38 native Claude tertiary menu has Esc and promotion hooks'
+    $tray = [IO.File]::ReadAllText((Join-Path $srcDir 'tray.ps1'))
+    Assert-True ($tray.Contains("(Get-ClaudeDesktopModeState).Mode -eq 'api'")) 'T38 auto-start requires API mode'
+    $script:claudeConfigLibraryDir = $null
 }
 
 # ---------------------------------------------------------------- summary

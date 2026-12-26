@@ -20,6 +20,10 @@ public sealed partial class ClaudeSettingsView
     private bool liveClosed;
     private bool hasValidHealth;
     private bool claudeRunning;
+    private bool claudeCanControl = true;
+    private string claudeMode = "api";
+    private string claudeModeReason = "";
+    private bool modeSwitchBusy;
 
     public Action<UiMessage>? StatusUpdated;
 
@@ -30,13 +34,14 @@ public sealed partial class ClaudeSettingsView
         StatusHint.Text = "";
         HealthyIcon.Visibility = Visibility.Collapsed;
         StoppedIcon.Visibility = Visibility.Collapsed;
+        WarningIcon.Visibility = Visibility.Collapsed;
         hasValidHealth = false;
         ModelCount.Text = "正在读取模型…";
         liveClient = App.HasBridge ? new SettingsClient() : null;
         UpdateLiveAvailability();
     }
 
-    public bool IsCommitPending => liveCommitPending;
+    public bool IsCommitPending => liveCommitPending || modeSwitchBusy;
     public void ShowCommitWarning() => Notify("正在完成 Claude Code 配置写入，请稍后关闭。");
     public void OnWindowClosed()
     {
@@ -55,7 +60,7 @@ public sealed partial class ClaudeSettingsView
         ModelList.IsEnabled = liveLoaded && liveInitialized && !liveBusy;
         RefreshButton.IsEnabled = !liveBusy;
         LogsButton.IsEnabled = !liveBusy;
-        RestartButton.IsEnabled = liveLoaded && liveInitialized && !liveBusy;
+        RestartButton.IsEnabled = liveLoaded && liveInitialized && !liveBusy && !modeSwitchBusy && claudeMode == "api" && claudeCanControl;
     }
 
     private void SetLiveBusy(bool value, bool committing = false)
@@ -74,7 +79,9 @@ public sealed partial class ClaudeSettingsView
         }
         if (liveClosed) return;
         string suffix = string.IsNullOrEmpty(aliasSuffix) ? "" : aliasSuffix;
-        if (reply.Reloaded)
+        if (claudeMode == "official")
+            Notify($"{baseSuccess}，切换至 API接入 后生效。", InfoBarSeverity.Informational);
+        else if (reply.Reloaded)
             Notify($"{baseSuccess}并热重载生效。{suffix}", InfoBarSeverity.Success);
         else if (reply.NeedsRestart)
             Notify($"{baseSuccess}，但热重载未完成：{reply.ReloadMessage}", InfoBarSeverity.Warning);
@@ -222,11 +229,70 @@ public sealed partial class ClaudeSettingsView
             return;
         hasValidHealth = true;
         claudeRunning = result.ClaudeRunning;
-        GatewayStatus.Text = result.ClaudeSummary;
-        if (result.ClaudePort > 0) GatewayAddress.Text = $"127.0.0.1:{result.ClaudePort} · 仅限本机访问";
-        HealthyIcon.Visibility = result.ClaudeRunning ? Visibility.Visible : Visibility.Collapsed;
-        StoppedIcon.Visibility = result.ClaudeRunning ? Visibility.Collapsed : Visibility.Visible;
-        RestartButton.Content = claudeRunning ? "重启网关" : "启动网关";
+        claudeMode = string.IsNullOrEmpty(result.ClaudeMode) ? "api" : result.ClaudeMode;
+        claudeModeReason = result.ClaudeModeReason ?? "";
+        claudeCanControl = string.IsNullOrEmpty(result.ClaudeMode) || result.ClaudeCanControl;
+        HealthyIcon.Visibility = Visibility.Collapsed;
+        StoppedIcon.Visibility = Visibility.Collapsed;
+        WarningIcon.Visibility = Visibility.Collapsed;
+        if (claudeMode == "official")
+        {
+            HealthyIcon.Visibility = Visibility.Visible;
+            GatewayStatus.Text = "Claude账号登录"; StatusHint.Text = "";
+            GatewayAddress.Text = "由 Claude 原生管理"; RestartButton.Content = "启动网关";
+            ToolTipService.SetToolTip(RestartButton, "Claude账号登录无需本地网关");
+        }
+        else if (claudeMode is "policy" or "unmanaged" or "corrupt")
+        {
+            WarningIcon.Visibility = Visibility.Visible;
+            GatewayStatus.Text = result.ClaudeSummary; StatusHint.Text = claudeModeReason;
+            GatewayAddress.Text = "由 Claude 桌面应用管理"; RestartButton.Content = "启动网关";
+            ToolTipService.SetToolTip(RestartButton, claudeModeReason);
+        }
+        else
+        {
+            GatewayStatus.Text = result.ClaudeSummary; StatusHint.Text = "API接入";
+            GatewayAddress.Text = $"127.0.0.1:{(result.ClaudePort > 0 ? result.ClaudePort : 4100)} · 仅限本机访问";
+            HealthyIcon.Visibility = claudeRunning ? Visibility.Visible : Visibility.Collapsed;
+            StoppedIcon.Visibility = claudeRunning ? Visibility.Collapsed : Visibility.Visible;
+            RestartButton.Content = claudeRunning ? "重启网关" : "启动网关";
+            ToolTipService.SetToolTip(RestartButton, claudeRunning ? "重启 Claude Code 本地网关" : "启动 Claude Code 本地网关");
+        }
+        UpdateLiveAvailability();
+    }
+
+    private void OnClaudeMoreOpening(object sender, object e)
+    {
+        ClaudeModeOfficialItem.IsChecked = claudeMode == "official";
+        ClaudeModeApiItem.IsChecked = claudeMode == "api";
+        bool allowed = (claudeMode is "official" or "api") && !modeSwitchBusy && !liveBusy;
+        ClaudeModeOfficialItem.IsEnabled = allowed;
+        ClaudeModeApiItem.IsEnabled = allowed;
+        ToolTipService.SetToolTip(ClaudeModeOfficialItem, claudeModeReason);
+        ToolTipService.SetToolTip(ClaudeModeApiItem, claudeModeReason);
+    }
+
+    private async void OnSwitchClaudeModeOfficial(object sender, RoutedEventArgs e) => await SwitchClaudeModeAsync("official");
+    private async void OnSwitchClaudeModeApi(object sender, RoutedEventArgs e) => await SwitchClaudeModeAsync("api");
+
+    private async Task SwitchClaudeModeAsync(string modeId)
+    {
+        if (modeSwitchBusy || liveBusy) return;
+        modeSwitchBusy = true;
+        UpdateLiveAvailability();
+        try
+        {
+            UiMessage result = await App.SwitchClaudeModeAsync(modeId);
+            if (!string.IsNullOrEmpty(result.ClaudeSummary))
+            {
+                ApplyHealthResult(result);
+                StatusUpdated?.Invoke(result);
+            }
+            Notify(string.IsNullOrEmpty(result.Message) ? (result.Ok ? "模式切换完成。" : "模式切换失败。") : result.Message,
+                result.Ok ? InfoBarSeverity.Informational : InfoBarSeverity.Error);
+        }
+        catch (Exception exception) { Notify(exception.Message, InfoBarSeverity.Error); }
+        finally { modeSwitchBusy = false; UpdateLiveAvailability(); }
     }
 
     public void ApplyExternalStatus(UiMessage result)

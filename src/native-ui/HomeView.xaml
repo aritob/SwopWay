@@ -47,7 +47,11 @@
                                 FontSize="12"
                                 Visibility="Collapsed"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <FontIcon x:Name="ClaudeWarningIcon" Glyph="&#xE7BA;" FontSize="12"
+                                      Visibility="Collapsed" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                             <TextBlock x:Name="ClaudeStatusText" Text="正在检查…" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="ClaudeStatusHint" Text=""
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <TextBlock
                             x:Name="ClaudePortText"

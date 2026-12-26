@@ -66,6 +66,9 @@ public sealed class UiMessage
     public int ClaudePort { get; set; }
     public bool ClaudeRunning { get; set; }
     public bool ClaudeCanControl { get; set; }
+    public string ClaudeMode { get; set; } = "";
+    public string ClaudeModeReason { get; set; } = "";
+    public List<MenuEntry>? ClaudeModes { get; set; }
     public string Action { get; set; } = "";
     public string Provider { get; set; } = "";
     public string Label { get; set; } = "";

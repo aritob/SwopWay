@@ -228,6 +228,189 @@ function Restart-ClaudeGateway {
     return Start-ClaudeGateway
 }
 
+function Get-ClaudeDesktopModeState {
+    $mode = 'official'; $reason = ''; $canSwitch = $true
+    try {
+        $hasPolicyFixture = $script:test -and $script:testHooks -and $script:testHooks.ContainsKey('ClaudePolicyManaged')
+        if ($hasPolicyFixture) {
+            if ([bool]$script:testHooks.ClaudePolicyManaged) { $mode = 'policy'; $reason = '检测到系统策略托管的 Claude 推理配置，禁止覆盖。'; $canSwitch = $false }
+        } else {
+            foreach ($path in @('HKLM:\SOFTWARE\Policies\Claude', 'HKCU:\SOFTWARE\Policies\Claude')) {
+                if (Test-Path -LiteralPath $path) {
+                    $policy = Get-ItemProperty -LiteralPath $path -ErrorAction Stop
+                    if (-not [string]::IsNullOrWhiteSpace([string]$policy.inferenceProvider) -or
+                        -not [string]::IsNullOrWhiteSpace([string]$policy.inferenceGatewayBaseUrl)) {
+                        $mode = 'policy'; $reason = '检测到系统策略托管的 Claude 推理配置，禁止覆盖。'; $canSwitch = $false; break
+                    }
+                }
+            }
+        }
+        if ($canSwitch) {
+            $library = if ($script:claudeConfigLibraryDir) { [string]$script:claudeConfigLibraryDir } else { Join-Path $env:LOCALAPPDATA 'Claude-3p\configLibrary' }
+            $metaPath = Join-Path $library '_meta.json'
+            if (Test-Path -LiteralPath $metaPath) {
+                $meta = [IO.File]::ReadAllText($metaPath, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+                if (-not $meta -or $meta -is [array] -or $meta.entries -isnot [array]) { throw 'invalid metadata' }
+                $id = $meta.appliedId
+                if ($null -ne $id -and $id -isnot [string]) { throw 'invalid id' }
+                if (-not [string]::IsNullOrEmpty([string]$id)) {
+                    if ([string]$id -in @('.', '..') -or [string]$id -match '[\\/:*?"<>|]' -or [string]$id -match '[ .]$') { throw 'invalid id' }
+                    $entry = [IO.File]::ReadAllText((Join-Path $library ([string]$id + '.json')), [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+                    if (-not $entry -or $entry -is [array] -or $entry -is [string] -or $entry -is [ValueType]) { throw 'invalid entry' }
+                    $port = Get-ClaudeGatewayPort
+                    $uri = $null
+                    $local = [string]$entry.inferenceGatewayBaseUrl -match '^http://(127\.0\.0\.1|localhost):[0-9]+/?$' -and
+                        [Uri]::TryCreate([string]$entry.inferenceGatewayBaseUrl, [UriKind]::Absolute, [ref]$uri) -and
+                        [string]$entry.inferenceProvider -ceq 'gateway' -and $uri.Scheme -ceq 'http' -and
+                        $uri.Host -in @('localhost','127.0.0.1') -and $uri.Port -eq $port -and
+                        -not $uri.UserInfo -and $uri.AbsolutePath -eq '/' -and -not $uri.Query -and -not $uri.Fragment
+                    if ($local) { $mode = 'api' }
+                    else { $mode = 'unmanaged'; $canSwitch = $false; $reason = '检测到自定义第三方推理配置（非本机网关），为保护原有配置已暂停自动切换。' }
+                }
+            }
+        }
+    } catch {
+        $mode = 'corrupt'; $canSwitch = $false
+        $reason = 'Claude 桌面应用配置文件 _meta.json 损坏或无法读取，已暂停切换。'
+    }
+    $items = @(
+        @{ ModeId = 'official'; Label = 'Claude账号登录'; Checked = ($mode -eq 'official'); Enabled = $canSwitch; Reason = $reason },
+        @{ ModeId = 'api'; Label = 'API接入'; Checked = ($mode -eq 'api'); Enabled = $canSwitch; Reason = $reason }
+    )
+    return @{ Mode = $mode; CanSwitch = $canSwitch; Reason = $reason; ModeItems = $items }
+}
+
+function Get-ClaudeDesktopAppInfo {
+    if ($script:test -and $script:testHooks -and $script:testHooks.ClaudeGetAppInfo) { return (& $script:testHooks.ClaudeGetAppInfo) }
+    try {
+        $package = Get-AppxPackage -Name 'Claude' -ErrorAction Stop | Select-Object -First 1
+        if ($package -and $package.InstallLocation -and $package.PackageFamilyName) {
+            $manifestPath = Join-Path $package.InstallLocation 'AppxManifest.xml'
+            [xml]$manifest = [IO.File]::ReadAllText($manifestPath)
+            $application = $manifest.SelectSingleNode("//*[local-name()='Applications']/*[local-name()='Application']")
+            if ($application -and $application.Id -and $application.Executable) {
+                $exe = [IO.Path]::GetFullPath((Join-Path $package.InstallLocation ([string]$application.Executable)))
+                if (Test-Path -LiteralPath $exe -PathType Leaf) {
+                    return @{ ExePath = $exe; Aumid = ([string]$package.PackageFamilyName + '!' + [string]$application.Id); IsMsix = $true }
+                }
+            }
+        }
+    } catch { }
+    $fallback = Join-Path $env:LOCALAPPDATA 'AnthropicClaude\claude.exe'
+    if (Test-Path -LiteralPath $fallback -PathType Leaf) { return @{ ExePath = [IO.Path]::GetFullPath($fallback); Aumid = ''; IsMsix = $false } }
+    return $null
+}
+
+function Get-ClaudeDesktopProcesses($appInfo) {
+    if ($script:test -and $script:testHooks -and $script:testHooks.ClaudeGetProcesses) { return @(& $script:testHooks.ClaudeGetProcesses $appInfo) }
+    if (-not $appInfo -or -not $appInfo.ExePath) { return @() }
+    $expected = [IO.Path]::GetFullPath([string]$appInfo.ExePath)
+    return @(Get-Process -Name 'Claude' -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and [IO.Path]::GetFullPath([string]$_.Path) -ieq $expected } catch { $false }
+    })
+}
+
+function Stop-ClaudeDesktopGracefully($appInfo) {
+    if ($script:test -and $script:testHooks -and $script:testHooks.ClaudeStopDesktop) { return (& $script:testHooks.ClaudeStopDesktop $appInfo) }
+    try {
+        foreach ($proc in @(Get-ClaudeDesktopProcesses $appInfo)) {
+            try { if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { [void]$proc.CloseMainWindow() } } catch { }
+        }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.Elapsed.TotalSeconds -lt 8) {
+            if (@(Get-ClaudeDesktopProcesses $appInfo).Count -eq 0) { return @{ Ok = $true; Error = '' } }
+            Start-Sleep -Milliseconds 200
+        }
+        foreach ($proc in @(Get-ClaudeDesktopProcesses $appInfo)) {
+            # Recheck path immediately before terminating each process.
+            $current = @(Get-ClaudeDesktopProcesses $appInfo | Where-Object { $_.Id -eq $proc.Id }) | Select-Object -First 1
+            if ($current) { $current.Kill(); if (-not $current.WaitForExit(10000)) { throw 'timeout' } }
+        }
+        if (@(Get-ClaudeDesktopProcesses $appInfo).Count -gt 0) { throw 'still running' }
+        return @{ Ok = $true; Error = '' }
+    } catch { return @{ Ok = $false; Error = '无法退出 Claude 桌面应用，配置未切换。' } }
+}
+
+function Start-ClaudeDesktop($appInfo) {
+    if ($script:test -and $script:testHooks -and $script:testHooks.ClaudeStartDesktop) { return (& $script:testHooks.ClaudeStartDesktop $appInfo) }
+    try {
+        if (-not $appInfo) { throw 'application unavailable' }
+        if ($appInfo.IsMsix) { Start-Process -FilePath 'explorer.exe' -ArgumentList ('shell:AppsFolder\' + $appInfo.Aumid) | Out-Null }
+        else { Start-Process -FilePath ([string]$appInfo.ExePath) | Out-Null }
+        return @{ Ok = $true; Error = '' }
+    } catch { return @{ Ok = $false; Error = 'Claude 桌面应用未能自动启动，请手动打开。' } }
+}
+
+function Invoke-ClaudeModeSwitch([string]$TargetMode) {
+    if ($TargetMode -notin @('official', 'api')) { return @{ Ok = $false; Error = '无效的 Claude Code 运行模式。' } }
+    $state = Get-ClaudeDesktopModeState
+    if (-not $state.CanSwitch) { return @{ Ok = $false; Error = [string]$state.Reason } }
+    $label = if ($TargetMode -eq 'official') { 'Claude账号登录' } else { 'API接入' }
+    if ($state.Mode -eq $TargetMode) {
+        if ($TargetMode -eq 'api' -and (Get-ClaudeGatewayIdentity).State -ne 'Owned') {
+            $started = Start-ClaudeGateway
+            if (-not $started.Ok) { return $started }
+            return @{ Ok = $true; Error = ''; Message = '当前已是 API接入，网关已启动。' }
+        }
+        return @{ Ok = $true; Error = ''; Message = ('当前已是 ' + $label + '。') }
+    }
+    $appInfo = Get-ClaudeDesktopAppInfo
+    $wasRunning = @(Get-ClaudeDesktopProcesses $appInfo).Count -gt 0
+    if ($TargetMode -eq 'api') {
+        $preflight = Invoke-ClaudeBridge '{"protocol":1,"action":"list","args":{}}' $false
+        try {
+            $data = $preflight.RawJson | ConvertFrom-Json
+            $ready = $preflight.Ok -and $preflight.BridgeOk -and $data.data.initialized -and $data.data.master_valid -and @($data.data.models | Where-Object { $_.has_key }).Count -gt 0
+        } catch { $ready = $false }
+        if (-not $ready) { return @{ Ok = $false; Error = '请先完成 Claude Code 初始化主口令并至少配置一个可用模型后，再切换为 API接入。' } }
+        $previousIdentity = Get-ClaudeGatewayIdentity
+        $started = Start-ClaudeGateway
+        if (-not $started.Ok) { return $started }
+        if ($previousIdentity.State -eq 'Owned') {
+            $reloaded = Invoke-ClaudeGatewayReload
+            if (-not $reloaded.Ok) { return @{ Ok = $false; Error = ('网关配置未能更新：' + [string]$reloaded.Error) } }
+        }
+    }
+    if ($wasRunning) {
+        $stopped = Stop-ClaudeDesktopGracefully $appInfo
+        if (-not $stopped.Ok) { return $stopped }
+    }
+    $failure = ''; $switched = $false
+    try {
+        $args = @{ target_mode = $TargetMode }
+        if ($script:claudeConfigLibraryDir) { $args.library_dir = [string]$script:claudeConfigLibraryDir }
+        $request = @{ protocol = 1; action = 'switch_mode'; args = $args } | ConvertTo-Json -Compress
+        $bridge = Invoke-ClaudeBridge $request $true
+        if (-not $bridge.Ok) { $failure = [string]$bridge.Error }
+        elseif (-not $bridge.BridgeOk) {
+            try { $failure = [string](($bridge.RawJson | ConvertFrom-Json).error.message) } catch { $failure = '' }
+            if (-not $failure) { $failure = 'Claude 桌面应用模式切换失败。' }
+        } else { $switched = $true }
+        if ($switched -and $TargetMode -eq 'official') {
+            $gatewayStop = Stop-ClaudeGateway
+            if (-not $gatewayStop.Ok) { $failure = '模式已切换，但网关未停止：' + [string]$gatewayStop.Error }
+        }
+    } catch { $failure = 'Claude 桌面应用模式切换失败。' }
+    finally {
+        if ($wasRunning) {
+            $restart = Start-ClaudeDesktop $appInfo
+            if (-not $restart.Ok) { $failure = (($failure + ' ' + [string]$restart.Error).Trim()) }
+        }
+    }
+    if ($failure) { return @{ Ok = $false; Error = $failure } }
+    return @{ Ok = $true; Error = ''; Message = ('已切换为 ' + $label + '。') }
+}
+
+function Add-ClaudeModeToStatus($status, $modeState) {
+    $status.Mode = [string]$modeState.Mode; $status.ModeReason = [string]$modeState.Reason; $status.ModeItems = @($modeState.ModeItems)
+    if ($modeState.Mode -eq 'official') { $status.Summary = 'Claude账号登录'; $status.Running = $false; $status.CanControl = $false }
+    elseif (-not $modeState.CanSwitch) {
+        $status.Summary = switch ($modeState.Mode) { 'policy' { '策略托管' } 'unmanaged' { '外部推理配置' } default { '配置异常' } }
+        $status.CanControl = $false
+    }
+    return $status
+}
+
 function Get-UnifiedMenuSnapshot {
     $snapshot = Get-MenuSnapshot
     $status = $script:claudeStatus
@@ -236,6 +419,12 @@ function Get-UnifiedMenuSnapshot {
     $snapshot.ClaudeSummary = [string]$status.Summary
     $snapshot.ClaudeRunning = [bool]$status.Running
     $snapshot.ClaudeCanControl = [bool]$status.CanControl
+    $modeState = Get-ClaudeDesktopModeState
+    $snapshot.ClaudeMode = [string]$modeState.Mode
+    $snapshot.ClaudeModeReason = [string]$modeState.Reason
+    $snapshot.ClaudeModes = @($modeState.ModeItems)
+    if ($modeState.Mode -eq 'official') { $snapshot.ClaudeSummary = 'Claude账号登录'; $snapshot.ClaudeRunning = $false; $snapshot.ClaudeCanControl = $false }
+    elseif (-not $modeState.CanSwitch) { $snapshot.ClaudeCanControl = $false }
     return $snapshot
 }
 
@@ -307,7 +496,24 @@ function Send-ClaudeManageResult([int]$requestId, $result) {
     }
     $null = Send-NativeUi @{ type = 'claudeManageResult'; requestId = $requestId;
         ok = [bool]$result.Ok; message = [string]$result.Error; claudeStatus = [string]$result.Status;
-        claudeSummary = [string]$result.Summary; claudePort = [int]$result.Port; claudeRunning = [bool]$result.Running; claudeCanControl = [bool]$result.CanControl }
+        claudeSummary = [string]$result.Summary; claudePort = [int]$result.Port; claudeRunning = [bool]$result.Running; claudeCanControl = [bool]$result.CanControl;
+        claudeMode = [string]$result.Mode; claudeModeReason = [string]$result.ModeReason; claudeModes = @($result.ModeItems) }
+}
+
+function Send-ClaudeModeResult([int]$requestId, $result) {
+    if ($requestId -le 0) { return }
+    $null = Send-NativeUi @{ type = 'claudeModeResult'; requestId = $requestId; ok = [bool]$result.Ok;
+        message = $(if ($result.Ok) { [string]$result.Message } else { [string]$result.Error });
+        claudeStatus = [string]$result.Status; claudeSummary = [string]$result.Summary; claudePort = [int]$result.Port;
+        claudeRunning = [bool]$result.Running; claudeCanControl = [bool]$result.CanControl;
+        claudeMode = [string]$result.Mode; claudeModeReason = [string]$result.ModeReason; claudeModes = @($result.ModeItems) }
+}
+
+function Send-ClaudeStatusPush($result) {
+    $null = Send-NativeUi @{ type = 'claudeStatusPush'; ok = $true; claudeStatus = [string]$result.Status;
+        claudeSummary = [string]$result.Summary; claudePort = [int]$result.Port; claudeRunning = [bool]$result.Running;
+        claudeCanControl = [bool]$result.CanControl; claudeMode = [string]$result.Mode;
+        claudeModeReason = [string]$result.ModeReason; claudeModes = @($result.ModeItems) }
 }
 
 function Send-ClaudeSettingsResult([int]$requestId, $result) {
@@ -329,6 +535,9 @@ function Send-ClaudeSettingsResult([int]$requestId, $result) {
         claudePort       = [int]$result.Port
         claudeRunning    = [bool]$result.Running
         claudeCanControl = [bool]$result.CanControl
+        claudeMode       = [string]$result.Mode
+        claudeModeReason = [string]$result.ModeReason
+        claudeModes      = @($result.ModeItems)
     }
 }
 
@@ -371,13 +580,21 @@ function Handle-ClaudeManageRequest($msg) {
         return
     }
     if ($action -eq 'start' -or $action -eq 'restart' -or $action -eq 'reload') {
+        $modeState = Get-ClaudeDesktopModeState
+        if ($modeState.Mode -eq 'official' -or -not $modeState.CanSwitch) {
+            $reason = if ($modeState.Mode -eq 'official') { '当前为 Claude账号登录，无需本地网关。' } else { [string]$modeState.Reason }
+            $result = Add-ClaudeModeToStatus @{ Ok = $false; Error = $reason; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false } $modeState
+            Send-ClaudeManageResult $requestId $result
+            return
+        }
         if ($script:claudeJob) {
             if ([string]$script:claudeJob.Action -eq 'status') {
                 # A read-only status poll must not reject a real user action;
                 # run it as soon as the poll completes.
                 $previous = $script:claudeQueuedControl
                 if ($previous) {
-                    Send-ClaudeManageResult ([int]$previous.RequestId) $busy
+                    if ($previous.Action -eq 'switchMode') { Send-ClaudeModeResult ([int]$previous.RequestId) $busy }
+                    else { Send-ClaudeManageResult ([int]$previous.RequestId) $busy }
                 }
                 $script:claudeQueuedControl = @{ Action = $action; RequestId = $requestId }
                 return
@@ -391,6 +608,30 @@ function Handle-ClaudeManageRequest($msg) {
         return
     }
     Send-ClaudeManageResult $requestId @{ Ok = $false; Error = '不支持的 Claude Code 网关操作。'; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false }
+}
+
+function Handle-ClaudeModeSwitchRequest($msg) {
+    Initialize-ClaudeControlState
+    $requestId = 0; [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
+    $target = [string]$msg.modeId
+    if ($target -notin @('official', 'api')) {
+        Send-ClaudeModeResult $requestId @{ Ok = $false; Error = '无效的 Claude Code 运行模式。' }; return
+    }
+    $state = Get-ClaudeDesktopModeState
+    if (-not $state.CanSwitch) {
+        $result = Add-ClaudeModeToStatus @{ Ok = $false; Error = [string]$state.Reason; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false } $state
+        Send-ClaudeModeResult $requestId $result
+        if ($requestId -le 0) { Show-TrayBalloon 4000 $script:appName ([string]$result.Error) ([Windows.Forms.ToolTipIcon]::None) $true }
+        return
+    }
+    if ($script:claudeJob -and [string]$script:claudeJob.Action -eq 'status' -and -not $script:claudeQueuedControl) {
+        $script:claudeQueuedControl = @{ Action = 'switchMode'; RequestId = $requestId; TargetMode = $target }; return
+    }
+    if ($script:claudeJob -or $script:exitPending -or -not (Start-ClaudeControl 'switchMode' $requestId $true $target)) {
+        $busyReason = 'Claude Code 网关或配置操作进行中，请稍候。'
+        Send-ClaudeModeResult $requestId @{ Ok = $false; Error = $busyReason }
+        if ($requestId -le 0) { Show-TrayBalloon 4000 $script:appName $busyReason ([Windows.Forms.ToolTipIcon]::None) $true }
+    }
 }
 
 function Handle-ClaudeSettingsRequest($msg) {
@@ -435,10 +676,11 @@ param($box, $action, $payload, $isMutation, $shouldReload)
 $ErrorActionPreference = 'Stop'
 try {
     $bridge = Invoke-ClaudeBridge $payload ([bool]$isMutation)
+    $modeState = Get-ClaudeDesktopModeState
     $reloaded = $false
     $needsRestart = $false
     $reloadMessage = ''
-    if ([bool]$shouldReload -and [bool]$bridge.Ok -and [bool]$bridge.BridgeOk) {
+    if ([bool]$shouldReload -and $modeState.Mode -eq 'api' -and [bool]$bridge.Ok -and [bool]$bridge.BridgeOk) {
         $ident = Get-ClaudeGatewayIdentity
         if ($ident.State -eq 'Owned') {
             $rel = Invoke-ClaudeGatewayReload
@@ -463,7 +705,7 @@ try {
         $running = [bool]($identity.State -eq 'Owned')
         $canControl = [bool]($identity.State -in @('Owned', 'Stopped'))
     }
-    $box.Result = @{
+    $box.Result = Add-ClaudeModeToStatus @{
         Ok            = [bool]$bridge.Ok
         Error         = [string]$bridge.Error
         Payload       = [string]$bridge.RawJson
@@ -475,7 +717,7 @@ try {
         Port          = $port
         Running       = $running
         CanControl    = $canControl
-    }
+    } $modeState
 } catch {
     $box.Error = [string]$_.Exception.Message
 } finally {
@@ -497,17 +739,24 @@ try {
     }
 }
 
-function Start-ClaudeControl([string]$action, [int]$requestId = 0, [bool]$reply = $false) {
-    if ($action -notin @('start', 'restart', 'reload', 'status') -or $script:claudeJob -or $script:exitPending) { return $false }
+function Start-ClaudeControl([string]$action, [int]$requestId = 0, [bool]$reply = $false, [string]$targetMode = '') {
+    if ($action -notin @('start', 'restart', 'reload', 'status', 'switchMode') -or $script:claudeJob -or $script:exitPending) { return $false }
     $worker = @'
-param($box, $action)
+param($box, $action, $targetMode)
 $ErrorActionPreference = 'Stop'
 try {
-    $operation = switch ($action) {
-        'start' { Start-ClaudeGateway }
-        'restart' { Restart-ClaudeGateway }
-        'reload' { Invoke-ClaudeGatewayReload }
-        default { @{ Ok = $true; Error = '' } }
+    Initialize-WorkerTestHooks
+    $initialMode = Get-ClaudeDesktopModeState
+    if ($action -in @('start','restart','reload') -and ($initialMode.Mode -eq 'official' -or -not $initialMode.CanSwitch)) {
+        $operation = @{ Ok = $false; Error = $(if ($initialMode.Mode -eq 'official') { '当前为 Claude账号登录，无需本地网关。' } else { [string]$initialMode.Reason }) }
+    } else {
+        $operation = switch ($action) {
+            'start' { Start-ClaudeGateway }
+            'restart' { Restart-ClaudeGateway }
+            'reload' { Invoke-ClaudeGatewayReload }
+            'switchMode' { Invoke-ClaudeModeSwitch $targetMode }
+            default { @{ Ok = $true; Error = '' } }
+        }
     }
     $identity = Get-ClaudeGatewayIdentity
     $health = if ($identity.State -eq 'Owned') { Get-ClaudeGatewayReadiness 1500 } else { $null }
@@ -515,17 +764,17 @@ try {
                elseif ($health -and $health.Reachable) { [string]$health.Summary }
                elseif ($identity.State -eq 'Owned') { '网关启动中或不可用' }
                else { '网关已停止' }
-    $box.Result = @{ Ok = [bool]$operation.Ok; Error = [string]$operation.Error;
+    $box.Result = Add-ClaudeModeToStatus @{ Ok = [bool]$operation.Ok; Error = [string]$operation.Error; Message = [string]$operation.Message;
         Status = $(if ($health -and $health.Reachable) { [string]$health.Status } else { [string]$identity.State });
         Summary = $summary; Port = [int]$identity.Port; Running = [bool]($identity.State -eq 'Owned');
         CanControl = [bool]($identity.State -in @('Owned', 'Stopped'));
         NeedsRestart = [bool]$operation.NeedsRestart; Generation = [int]$operation.Generation;
-        Models = [int]$operation.Models; Available = [int]$operation.Available; Unavailable = [int]$operation.Unavailable }
+        Models = [int]$operation.Models; Available = [int]$operation.Available; Unavailable = [int]$operation.Unavailable } (Get-ClaudeDesktopModeState)
 } catch { $box.Error = [string]$_.Exception.Message }
 finally { $box.Done = $true }
 '@
     try {
-        $job = New-WorkerJob $worker @($action)
+        $job = New-WorkerJob $worker @($action, $targetMode)
         $job.Action = $action; $job.RequestId = $requestId; $job.Reply = $reply
         $script:claudeJob = $job
         return $true
@@ -556,6 +805,9 @@ function Complete-ClaudeControl {
                 Port       = [int]$result.Port
                 Running    = [bool]$result.Running
                 CanControl = [bool]$result.CanControl
+                Mode       = [string]$result.Mode
+                ModeReason = [string]$result.ModeReason
+                ModeItems  = @($result.ModeItems)
             }
             $script:claudeStatus = $statusSnapshot
             $script:claudeStatusAt = Get-Date
@@ -575,7 +827,7 @@ function Complete-ClaudeControl {
         $script:claudeStatusAt = Get-Date
         $script:claudeNextStatus = (Get-Date).AddSeconds(10)
         $targets = New-Object System.Collections.ArrayList
-        if ($job.Reply -and [int]$job.RequestId -gt 0 -and -not $targets.Contains([int]$job.RequestId)) {
+        if ($job.Reply -and $job.Action -ne 'switchMode' -and [int]$job.RequestId -gt 0 -and -not $targets.Contains([int]$job.RequestId)) {
             [void]$targets.Add([int]$job.RequestId)
         }
         foreach ($waiter in @($script:claudeStatusWaiters)) {
@@ -585,8 +837,13 @@ function Complete-ClaudeControl {
         }
         $script:claudeStatusWaiters.Clear()
         foreach ($targetId in $targets) { Send-ClaudeManageResult $targetId $result }
+        if ($job.Action -eq 'switchMode') {
+            Send-ClaudeModeResult ([int]$job.RequestId) $result
+            Send-ClaudeStatusPush $result
+            try { Build-Menu } catch { }
+        }
         if ($job.Action -ne 'status') {
-            $message = if ($result.Ok) { 'Claude Code 网关：' + [string]$result.Summary } else { [string]$result.Error }
+            $message = if (-not $result.Ok) { [string]$result.Error } elseif ($job.Action -eq 'switchMode') { [string]$result.Message } else { 'Claude Code 网关：' + [string]$result.Summary }
             Write-TrayLog ('[claude] ' + $message)
             if (Get-Command Show-TrayBalloon -ErrorAction SilentlyContinue) {
                 Show-TrayBalloon 4000 $script:appName $message ([Windows.Forms.ToolTipIcon]::None) (-not [bool]$result.Ok)
@@ -602,9 +859,10 @@ function Complete-ClaudeControl {
         $script:claudeQueuedControl = $null
         if ($queued) {
             $started = $false
-            try { $started = Start-ClaudeControl ([string]$queued.Action) ([int]$queued.RequestId) $true } catch { $started = $false }
+            try { $started = Start-ClaudeControl ([string]$queued.Action) ([int]$queued.RequestId) $true ([string]$queued.TargetMode) } catch { $started = $false }
             if (-not $started) {
-                Send-ClaudeManageResult ([int]$queued.RequestId) @{ Ok = $false; Error = 'Claude Code 网关操作进行中，请稍候。'; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false }
+                if ($queued.Action -eq 'switchMode') { Send-ClaudeModeResult ([int]$queued.RequestId) @{ Ok = $false; Error = 'Claude Code 操作进行中，请稍候。' } }
+                else { Send-ClaudeManageResult ([int]$queued.RequestId) @{ Ok = $false; Error = 'Claude Code 网关操作进行中，请稍候。'; Status = 'unknown'; Summary = ''; Running = $false; CanControl = $false } }
             }
         } elseif ($script:claudeQueuedSettings -and $script:claudeQueuedSettings.Count -gt 0) {
             $nextSet = $script:claudeQueuedSettings[0]

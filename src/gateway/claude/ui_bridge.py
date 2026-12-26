@@ -28,6 +28,7 @@ from .config_store import (
     upsert_model,
 )
 from .secrets import ProviderBindingError, SecretError, validate_master_key
+from .desktop_mode import DesktopModeError, inspect_desktop_mode, switch_desktop_mode
 CONFIG = os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")
 LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "logs" / "thin-gateway.log"
 
@@ -75,6 +76,11 @@ class SettingsActions:
             }
         store = snapshot(self.config_path)
         config = store.config
+        try:
+            validate_master_key(store.payload.get("master_key"))
+            master_valid = True
+        except SecretError:
+            master_valid = False
         models = []
         for alias, provider in config.models.items():
             try:
@@ -95,6 +101,7 @@ class SettingsActions:
         # Keep the protocol response usable by settings windows opened before this update.
         return {
             "initialized": True,
+            "master_valid": master_valid,
             "models": models,
             "version": store.version,
             "presets": presets,
@@ -187,6 +194,20 @@ class SettingsActions:
         os.startfile(LOG)
         return {"opened": True}
 
+    def get_mode(self, args: dict[str, Any]) -> dict[str, Any]:
+        library = Path(args["library_dir"]) if "library_dir" in args else None
+        return inspect_desktop_mode(self.config_path, library_dir=library)
+
+    def switch_mode(self, args: dict[str, Any]) -> dict[str, Any]:
+        library = Path(args["library_dir"]) if "library_dir" in args else None
+        try:
+            return switch_desktop_mode(self.config_path, args["target_mode"], library_dir=library)
+        except DesktopModeError as exc:
+            raise ActionError("mode_switch_failed", self.redact(str(exc))) from exc
+        except Exception as exc:
+            # Never pass through filesystem errors containing configuration data.
+            raise ActionError("mode_switch_failed", "模式切换失败，请检查 Claude 桌面版配置及权限。") from exc
+
     def dispatch(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
         contracts = {
             "confirm": (self.confirm, {"version"}, set()),
@@ -202,6 +223,8 @@ class SettingsActions:
             "init_store": (self.init_store, {"first", "second"}, set()),
             "test_provider": (self.test_provider, {"alias"}, set()),
             "open_log": (self.open_log, set(), set()),
+            "get_mode": (self.get_mode, set(), {"library_dir"}),
+            "switch_mode": (self.switch_mode, {"target_mode"}, {"library_dir"}),
         }
         if action not in contracts:
             raise ActionError("unsupported_action", "不支持的界面操作。")

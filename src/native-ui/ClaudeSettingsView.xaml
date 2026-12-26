@@ -41,6 +41,8 @@
                                   Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
                         <FontIcon x:Name="StoppedIcon" Glyph="&#xE711;" FontSize="12" Visibility="Collapsed"
                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <FontIcon x:Name="WarningIcon" Glyph="&#xE7BA;" FontSize="12" Visibility="Collapsed"
+                                  Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                         <TextBlock x:Name="GatewayStatus" Text="网关运行中" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Name="StatusHint" Text="示例状态"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -63,7 +65,10 @@
                     <Button x:Name="MoreButton" AutomationProperties.Name="更多操作" ToolTipService.ToolTip="更多操作">
                         <FontIcon Glyph="&#xE712;" FontSize="16" />
                         <Button.Flyout>
-                            <MenuFlyout>
+                            <MenuFlyout Opening="OnClaudeMoreOpening">
+                                <ToggleMenuFlyoutItem x:Name="ClaudeModeOfficialItem" Text="Claude账号登录" Click="OnSwitchClaudeModeOfficial" />
+                                <ToggleMenuFlyoutItem x:Name="ClaudeModeApiItem" Text="API接入" Click="OnSwitchClaudeModeApi" />
+                                <MenuFlyoutSeparator />
                                 <MenuFlyoutItem x:Name="MasterKeyMenuItem" Text="修改主口令" Click="OnMasterKey">
                                     <MenuFlyoutItem.Icon>
                                         <FontIcon Glyph="&#xE72E;" />
