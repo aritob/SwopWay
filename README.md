@@ -1,6 +1,6 @@
 # Lite Gateway for AI Agent
 
-面向 Windows 10/11 的统一桌面托盘与 WinUI 3 设置中心，以「单壳、共底座、双引擎」方式在同一套本地应用内独立管理 **Claude Code** 与 **Codex** 两套本机回环网关（当前版本 `v2.23`）。
+面向 Windows 10/11 的统一桌面托盘与 WinUI 3 设置中心，以「单壳、共底座、双引擎」方式在同一套本地应用内独立管理 **Claude Code** 与 **Codex** 两套本机回环网关（当前版本 `v2.22`）。
 
 | 引擎 | 默认监听地址 | 协议接口 | 凭据存储位置 |
 |---|---|---|---|
@@ -46,10 +46,10 @@ runtime/gateway/lite-gateway.exe
 
 ### 下载与安装
 
-从 GitHub Releases 下载对应版本的发布包（如 `v2.23`）：
+从 GitHub Releases 下载对应版本的发布包（如 `v2.22`）：
 
-- **安装包（推荐）**：`LiteGateway-Setup-v2.23-x64.exe`（默认安装至用户目录，无需管理员权限）
-- **便携包**：`LiteGateway-Portable-v2.23-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
+- **安装包（推荐）**：`LiteGateway-Setup-v2.22-x64.exe`（默认安装至用户目录，无需管理员权限）
+- **便携包**：`LiteGateway-Portable-v2.22-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
 
 ### 首次配置
 
@@ -102,8 +102,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 ```
 
 产物输出至 `dist/`（已被 `.gitignore` 排除，不入库）：
-- `dist\LiteGateway-Setup-v2.23-x64.exe`
-- `dist\LiteGateway-Portable-v2.23-win-x64.zip`
+- `dist\LiteGateway-Setup-v2.22-x64.exe`
+- `dist\LiteGateway-Portable-v2.22-win-x64.zip`
 
 ### 运行全量测试
 
