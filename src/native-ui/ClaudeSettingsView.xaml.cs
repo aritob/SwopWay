@@ -64,6 +64,9 @@ public sealed partial class ClaudeSettingsView : UserControl
         ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "official", ClaudeSummary = "Claude账号登录" });
         OnClaudeMoreOpening(this, EventArgs.Empty);
         Require(GatewayStatus.Text == "Claude账号登录" && !RestartButton.IsEnabled && ClaudeModeOfficialItem?.IsChecked == true, "Claude official mode card and menu");
+        ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "official", ClaudeSummary = "账号登录，网关仍在运行", ClaudeRunning = true, ClaudeCanControl = true });
+        Require(WarningIcon.Visibility == Visibility.Visible && GatewayStatus.Text == "账号登录，网关仍在运行" &&
+            Equals(RestartButton.Content, "停止网关") && RestartButton.IsEnabled, "Claude account mode exposes residual gateway stop");
         ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "unmanaged", ClaudeSummary = "外部推理配置", ClaudeModeReason = "受保护" });
         OnClaudeMoreOpening(this, EventArgs.Empty);
         Require(WarningIcon.Visibility == Visibility.Visible && !RestartButton.IsEnabled && ClaudeModeApiItem?.IsEnabled == false, "Claude unmanaged card and disabled menu");

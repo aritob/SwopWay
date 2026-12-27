@@ -163,6 +163,15 @@ def run():
                  claudeMode="api", claudeSummary="fixture ready", claudeCanControl=True)
             result_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeModeResult")
             assert result_event.get("ok") is True and result_event.get("claudeMode") == "api"
+            send(type="claudeStatusPush", ok=True, claudeMode="official", claudeSummary="账号登录，网关仍在运行",
+                 claudePort=4100, claudeRunning=True, claudeCanControl=True)
+            push_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeStatusPush")
+            assert push_event.get("claudeMode") == "official" and push_event.get("text") == "账号登录，网关仍在运行" and push_event.get("enabled") is True
+            send(type="uiTestCommand", text="homeClaudeManage")
+            stop_request = wait_for("claudeManage", auto_respond=False,
+                                    predicate=lambda m: m.get("action") == "stop")
+            send(type="claudeManageResult", requestId=stop_request["requestId"], ok=True, claudeMode="official",
+                 claudeSummary="Claude账号登录", claudeRunning=False, claudeCanControl=False)
             send(type="claudeStatusPush", ok=True, claudeMode="official", claudeSummary="Claude账号登录",
                  claudeRunning=False, claudeCanControl=False)
             push_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeStatusPush")

@@ -63,6 +63,10 @@ Invoke-Step 'Host regression T01-T38' { & powershell.exe -NoProfile -ExecutionPo
 Invoke-Step 'Desktop reload self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-DesktopProviderReload.ps1 -Mode SelfTest }
 Invoke-Step 'Gateway hot-switch self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-LiteGatewayHotSwitch.ps1 -Mode SelfTest }
 Invoke-Step 'Claude controller safety and proxy' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Verify-ClaudeController.ps1 }
+Invoke-Step 'Claude desktop lifecycle and snapshot safety' {
+    if ([Environment]::UserInteractive) { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Verify-ClaudeDesktopLifecycle.ps1 }
+    else { Write-Host 'SKIP: Claude desktop lifecycle requires an interactive desktop session.' }
+}
 Invoke-Step 'Native UI three self-tests' {
     $exe = Join-Path $root 'runtime\ui\LiteGateway.NativeUi.exe'
     foreach ($mode in @('light','dark','compact')) {

@@ -92,7 +92,8 @@ class GatewayTests(unittest.TestCase):
         write_dpapi_store(self.store, self.payload)
 
     def start(self, check=False, expected=0):
-        args = ["gateway", "--config", str(self.path)] + (["--check"] if check else [])
+        args = ["gateway", "--config", str(self.path), "--runtime-file", str(self.path.parent / "claude-runtime.json")]
+        args += ["--check"] if check else []
         with patch.object(sys, "argv", args), patch.object(gateway, "configure_logging"), \
                 patch.object(gateway, "GatewayInstanceLock"), patch.object(gateway.uvicorn, "Server") as server:
             self.assertEqual(gateway.main(), expected)
@@ -294,8 +295,11 @@ class GatewayTests(unittest.TestCase):
         original = config.read_bytes(), self.store.read_bytes()
 
         def call(action, **args):
+            local = root / "local"
+            local.mkdir(exist_ok=True)
             process = subprocess.run([sys.executable, "-B", "-m", "gateway", "claude-bridge", "--config", str(config)],
                                      cwd=root, input=json.dumps(dict(protocol=1, action=action, args=args)),
+                                     env={**os.environ, "LOCALAPPDATA": str(local)},
                                      capture_output=True, text=True, encoding="utf8", timeout=15)
             self.assertEqual(process.returncode, 0)
             self.assertNotIn("fixture-", process.stdout + process.stderr)

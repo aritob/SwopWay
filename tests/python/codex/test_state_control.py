@@ -404,26 +404,34 @@ class PreflightLeaseTests(unittest.TestCase):
             json.dumps(make_doc("model-b", generation=generation)), encoding="utf-8"
         )
 
-    def _wait_ready(self, port: int, proc: subprocess.Popen, timeout: float = 10.0) -> dict:
+    def _wait_ready(self, port: int, proc: subprocess.Popen, timeout: float = 10.0,
+                    client: httpx.Client | None = None) -> dict:
         deadline = time.monotonic() + timeout
         rt = self.dir / "runtime.json"
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                err = proc.stderr.read() if proc.stderr else ""
-                raise AssertionError(f"gateway exited early rc={proc.returncode}: {err}")
-            if rt.exists():
-                try:
-                    with httpx.Client(trust_env=False, timeout=1.0) as client:
+        owns_client = client is None
+        if owns_client:
+            client = httpx.Client(trust_env=False, timeout=1.0)
+        try:
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    err = proc.stderr.read() if proc.stderr else ""
+                    raise AssertionError(f"gateway exited early rc={proc.returncode}: {err}")
+                if rt.exists():
+                    try:
                         r = client.get(
                             f"http://127.0.0.1:{port}/control/status",
                             headers={"Host": f"127.0.0.1:{port}", "Authorization": "Bearer " + CONTROL_TOKEN},
+                            timeout=1.0,
                         )
                         if r.status_code == 200:
                             return r.json()
-                except Exception:
-                    pass
-            time.sleep(0.05)
-        raise AssertionError("gateway did not become ready in time")
+                    except Exception:
+                        pass
+                time.sleep(0.05)
+            raise AssertionError("gateway did not become ready in time")
+        finally:
+            if owns_client:
+                client.close()
 
     def _spawn_gateway(self, port: int, extra_args: list[str]) -> subprocess.Popen:
         env = os.environ.copy()
@@ -526,18 +534,20 @@ class PreflightLeaseTests(unittest.TestCase):
         parent, ticks = self._spawn_dummy_parent()
         gw = None
         try:
-            gw = self._spawn_gateway(
-                port,
-                [
-                    "--staging-id", "act-1", "--generation", "1",
-                    "--parent-pid", str(parent.pid),
-                    "--parent-start-ticks", ticks,
-                    "--preflight-ttl", "0.8",
-                ],
-            )
-            self._wait_ready(port, gw)
-            hdrs = {"Host": f"127.0.0.1:{port}", "Authorization": "Bearer " + CONTROL_TOKEN}
+            # Create the HTTP client before starting the short lease. TLS
+            # setup can otherwise consume most of the 0.8-second test window.
             with httpx.Client(trust_env=False, timeout=2.0) as client:
+                gw = self._spawn_gateway(
+                    port,
+                    [
+                        "--staging-id", "act-1", "--generation", "1",
+                        "--parent-pid", str(parent.pid),
+                        "--parent-start-ticks", ticks,
+                        "--preflight-ttl", "0.8",
+                    ],
+                )
+                self._wait_ready(port, gw, client=client)
+                hdrs = {"Host": f"127.0.0.1:{port}", "Authorization": "Bearer " + CONTROL_TOKEN}
                 pre = client.post(f"http://127.0.0.1:{port}/control/preflight", headers=hdrs, json={"generation": 2})
                 self.assertEqual(pre.status_code, 200)
                 act = client.post(f"http://127.0.0.1:{port}/control/activate", headers=hdrs, json={"generation": 2})

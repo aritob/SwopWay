@@ -6578,19 +6578,62 @@ $box.Done = $true
     $matched = @(& $processImpl @{ ExePath = $expected })
     Assert-True ($matched.Count -eq 1 -and $matched[0].Id -eq 41) 'T38 matches only the desktop executable path'
 
+    # Exercise the production snapshot checker with inert process objects.
+    $script:fakeClaudeProcesses = @([pscustomobject]@{ Id = 41; MainWindowHandle = [IntPtr]::Zero; Ticks = '111' })
+    $script:testHooks.ClaudeGetProcesses = { param($info) return $script:fakeClaudeProcesses }
+    $script:testHooks.ClaudeGetProcessStartTicks = { param($proc) return $proc.Ticks }
+    $snapshot = Get-ClaudeDesktopProcessSnapshot @{ ExePath = $expected }
+    Assert-True ($snapshot.Ok -and $snapshot.Items.Count -eq 1 -and $snapshot.Items[0].StartTicks -eq '111') 'T38 captures desktop identity'
+    $script:fakeClaudeProcesses = @([pscustomobject]@{ Id = 42; MainWindowHandle = [IntPtr]::Zero; Ticks = '222' })
+    $check = Stop-ClaudeDesktopGracefully @{ ExePath = $expected } $snapshot.Items 0
+    Assert-True (-not $check.Ok -and $check.Code -eq 'CLIENT_REPLACED') 'T38 new desktop instance cancels'
+    $script:fakeClaudeProcesses = @([pscustomobject]@{ Id = 41; MainWindowHandle = [IntPtr]::Zero; Ticks = '222' })
+    $check = Stop-ClaudeDesktopGracefully @{ ExePath = $expected } $snapshot.Items 0
+    Assert-True (-not $check.Ok -and $check.Code -eq 'CLIENT_REPLACED') 'T38 PID reuse cancels'
+    $script:fakeClaudeProcesses = @([pscustomobject]@{ Id = 41; MainWindowHandle = [IntPtr]::Zero; Ticks = '' })
+    $check = Stop-ClaudeDesktopGracefully @{ ExePath = $expected } $snapshot.Items 0
+    Assert-True (-not $check.Ok -and $check.Code -eq 'CLIENT_UNVERIFIED' -and -not (Get-ClaudeDesktopProcessSnapshot @{ ExePath = $expected }).Ok) 'T38 unreadable identity cancels'
+    $script:fakeClaudeProcesses = @([pscustomobject]@{ Id = 41; MainWindowHandle = [IntPtr]::Zero; Ticks = '111' })
+    $script:fakeKilled = $false
+    $script:fakeClaudeProcesses[0] | Add-Member ScriptMethod Kill { $script:fakeKilled = $true }
+    $check = Stop-ClaudeDesktopGracefully @{ ExePath = $expected } $snapshot.Items 0
+    Assert-True (-not $check.Ok -and $check.Code -eq 'CLIENT_TIMEOUT' -and -not $script:fakeKilled) 'T38 timeout never kills desktop'
+    $script:testHooks.Remove('ClaudeGetProcesses'); $script:testHooks.Remove('ClaudeGetProcessStartTicks')
+
     $switchImpl = (Get-Command Invoke-ClaudeModeSwitch).ScriptBlock
     $script:modeSteps = New-Object System.Collections.ArrayList
-    $script:modeFixture = 'official'; $script:desktopRunning = $true; $script:failStart = $false; $script:failSwitch = $false
-    $script:masterFixture = $true; $script:gatewayFixture = 'Stopped'; $script:failReload = $false
-    function Get-ClaudeDesktopModeState { return @{ Mode = $script:modeFixture; CanSwitch = $true; Reason = ''; ModeItems = @() } }
+    function Reset-ClaudeModeFixture {
+        $script:modeSteps.Clear(); $script:modeFixture = 'official'; $script:desktopRunning = $true
+        $script:failStart = $false; $script:failSwitch = $false; $script:failReload = $false; $script:failStop = $false
+        $script:masterFixture = $true; $script:gatewayFixture = 'Stopped'; $script:gatewayPid = 100; $script:gatewayTicks = '111'; $script:gatewayPort = 4100
+        $script:desktopFailure = ''; $script:replaceGateway = $false; $script:afterFailureMode = ''; $script:externalStart = $false
+    }
+    function Get-ClaudeDesktopModeState { return @{ Mode = $script:modeFixture; CanSwitch = ($script:modeFixture -in @('official','api')); Reason = ''; ModeItems = @() } }
     function Get-ClaudeDesktopAppInfo { return @{ ExePath = 'fixture'; IsMsix = $true } }
-    function Get-ClaudeDesktopProcesses($info) { if ($script:desktopRunning) { return @(@{ Id = 41 }) }; return @() }
-    function Get-ClaudeGatewayIdentity { return @{ State = $script:gatewayFixture; Port = 4100 } }
-    function Stop-ClaudeDesktopGracefully($info) { [void]$script:modeSteps.Add('stop-desktop'); return @{ Ok = $true; Error = '' } }
+    function Get-ClaudeDesktopProcessSnapshot($info) {
+        if ($script:desktopFailure -eq 'CLIENT_UNVERIFIED') { return @{ Ok = $false; Code = 'CLIENT_UNVERIFIED'; Items = @() } }
+        if ($script:desktopRunning) { return @{ Ok = $true; Items = @(@{ Id = 41; StartTicks = '1'; ExePath = 'fixture' }) } }
+        return @{ Ok = $true; Items = @() }
+    }
+    function Get-ClaudeGatewayIdentity { return @{ State = $script:gatewayFixture; Pid = $script:gatewayPid; StartTicks = $script:gatewayTicks; Port = $script:gatewayPort } }
+    function Stop-ClaudeDesktopGracefully($info, $approved) {
+        [void]$script:modeSteps.Add('stop-desktop')
+        if ($script:desktopFailure) { return @{ Ok = $false; Code = $script:desktopFailure; Error = 'fixture desktop failure' } }
+        return @{ Ok = $true; Error = '' }
+    }
     function Start-ClaudeDesktop($info) { [void]$script:modeSteps.Add('start-desktop'); return @{ Ok = $true; Error = '' } }
-    function Start-ClaudeGateway { [void]$script:modeSteps.Add('start-gateway'); return @{ Ok = (-not $script:failStart); Error = 'fixture failure' } }
+    function Start-ClaudeGateway {
+        [void]$script:modeSteps.Add('start-gateway')
+        if ($script:failStart) { return @{ Ok = $false; Error = 'fixture failure' } }
+        $isNew = ($script:gatewayFixture -eq 'Stopped'); $script:gatewayFixture = 'Owned'
+        return @{ Ok = $true; Started = ($isNew -and -not $script:externalStart); StartedIdentity = (Get-ClaudeGatewayIdentity); Error = '' }
+    }
     function Invoke-ClaudeGatewayReload { [void]$script:modeSteps.Add('reload'); return @{ Ok = (-not $script:failReload); Error = 'fixture failure' } }
-    function Stop-ClaudeGateway { [void]$script:modeSteps.Add('stop-gateway'); return @{ Ok = $true; Error = '' } }
+    function Stop-ClaudeGateway($identity) {
+        [void]$script:modeSteps.Add('stop-gateway')
+        if ($script:failStop) { return @{ Ok = $false; Error = 'fixture stop failure' } }
+        $script:gatewayFixture = 'Stopped'; return @{ Ok = $true; Error = '' }
+    }
     function Invoke-ClaudeBridge($request, $mut) {
         $doc = $request | ConvertFrom-Json
         if ($doc.action -eq 'list') {
@@ -6599,35 +6642,102 @@ $box.Done = $true
             return @{ Ok = $true; BridgeOk = $true; RawJson = $data }
         }
         [void]$script:modeSteps.Add('switch')
-        if ($script:failSwitch) { return @{ Ok = $true; BridgeOk = $false; RawJson = '{"error":{"message":"fixture failure"}}' } }
+        if ($script:failSwitch) {
+            if ($script:replaceGateway) { $script:gatewayPid++; $script:gatewayTicks = '222' }
+            if ($script:afterFailureMode) { $script:modeFixture = $script:afterFailureMode }
+            return @{ Ok = $true; BridgeOk = $false; RawJson = '{"error":{"message":"fixture failure"}}' }
+        }
+        $script:modeFixture = [string]$doc.args.target_mode
         return @{ Ok = $true; BridgeOk = $true; RawJson = '{"ok":true}' }
     }
+    Reset-ClaudeModeFixture
     $result = & $switchImpl 'api'
-    Assert-True ($result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,stop-desktop,switch,start-desktop') 'T38 API switch starts gateway before stopping desktop and writing'
-    $script:modeSteps.Clear(); $script:failStart = $true
+    Assert-True ($result.Ok -and $script:modeFixture -eq 'api' -and $script:gatewayFixture -eq 'Owned' -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,stop-desktop,switch,start-desktop') 'T38 API switch succeeds'
+    Reset-ClaudeModeFixture; $script:failStart = $true
     $result = & $switchImpl 'api'
     Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway') 'T38 failed gateway start never stops desktop or writes metadata'
-    $script:modeSteps.Clear(); $script:failStart = $false; $script:masterFixture = $false
+    Reset-ClaudeModeFixture; $script:masterFixture = $false
     $result = & $switchImpl 'api'
     Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight') 'T38 invalid master rejects switch before gateway or desktop changes'
-    $script:modeSteps.Clear(); $script:masterFixture = $true; $script:gatewayFixture = 'Owned'; $script:failReload = $true
+    Reset-ClaudeModeFixture; $script:gatewayFixture = 'Owned'; $script:failReload = $true
     $result = & $switchImpl 'api'
     Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,reload') 'T38 owned gateway reload failure leaves desktop and metadata untouched'
-    $script:modeSteps.Clear(); $script:gatewayFixture = 'Stopped'; $script:failReload = $false
-    $script:modeSteps.Clear(); $script:failStart = $false; $script:failSwitch = $true
+    foreach ($code in @('CLIENT_TIMEOUT', 'CLIENT_REPLACED', 'CLIENT_UNVERIFIED')) {
+        Reset-ClaudeModeFixture; $script:desktopFailure = $code
+        $result = & $switchImpl 'api'
+        Assert-True (-not $result.Ok -and $result.Code -eq $code -and $script:modeFixture -eq 'official' -and $script:gatewayFixture -eq 'Stopped' -and -not $script:modeSteps.Contains('switch') -and -not $script:modeSteps.Contains('start-desktop') -and $script:modeSteps.Contains('stop-gateway')) ('T38 rollback after ' + $code)
+    }
+    Reset-ClaudeModeFixture; $script:failSwitch = $true
     $result = & $switchImpl 'api'
-    Assert-True (-not $result.Ok -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,stop-desktop,switch,start-desktop') 'T38 failed switch restarts previously running desktop'
-    $script:modeSteps.Clear(); $script:failSwitch = $false; $script:modeFixture = 'api'
+    Assert-True (-not $result.Ok -and $script:gatewayFixture -eq 'Stopped' -and ($script:modeSteps -join ',') -eq 'preflight,start-gateway,stop-desktop,switch,start-desktop,stop-gateway') 'T38 failed switch restarts desktop and rolls back new gateway'
+    Reset-ClaudeModeFixture; $script:failSwitch = $true; $script:gatewayFixture = 'Owned'
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and $script:gatewayFixture -eq 'Owned' -and -not $script:modeSteps.Contains('stop-gateway')) 'T38 failed switch preserves previous gateway'
+    Reset-ClaudeModeFixture; $script:failSwitch = $true; $script:replaceGateway = $true
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and $script:gatewayFixture -eq 'Owned' -and -not $script:modeSteps.Contains('stop-gateway') -and $result.Error.Length -gt 15) 'T38 failed switch preserves replaced gateway and warns'
+    Reset-ClaudeModeFixture; $script:failSwitch = $true; $script:externalStart = $true
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and $script:gatewayFixture -eq 'Owned' -and -not $script:modeSteps.Contains('stop-gateway') -and $result.Error.Length -gt 15) 'T38 failed switch preserves concurrently started gateway'
+    Reset-ClaudeModeFixture; $script:failSwitch = $true; $script:afterFailureMode = 'corrupt'
+    $result = & $switchImpl 'api'
+    Assert-True (-not $result.Ok -and $script:gatewayFixture -eq 'Owned' -and -not $script:modeSteps.Contains('stop-gateway')) 'T38 uncertain effective mode preserves gateway'
+    Reset-ClaudeModeFixture; $script:desktopFailure = 'CLIENT_TIMEOUT'; $script:failStop = $true
+    $result = & $switchImpl 'api'
+    $warningText = Chars @(0x8d26,0x53f7,0x767b,0x5f55,0xff0c,0x7f51,0x5173,0x4ecd,0x5728,0x8fd0,0x884c)
+    $warning = Add-ClaudeModeToStatus @{ Running = $true; CanControl = $false } (Get-ClaudeDesktopModeState)
+    Assert-True (-not $result.Ok -and $result.Error.Length -gt 30 -and $warning.Running -and $warning.CanControl -and $warning.Summary -eq $warningText) 'T38 failed rollback exposes recoverable residual gateway'
+    Reset-ClaudeModeFixture; $script:modeFixture = 'api'; $script:gatewayFixture = 'Owned'; $script:failStop = $true
+    $result = & $switchImpl 'official'
+    $warning = Add-ClaudeModeToStatus @{ Running = $true; CanControl = $false } (Get-ClaudeDesktopModeState)
+    Assert-True (-not $result.Ok -and $script:modeFixture -eq 'official' -and $warning.Running -and $warning.CanControl -and $warning.Summary -eq $warningText) 'T38 official switch stop failure exposes residual gateway'
+    Reset-ClaudeModeFixture; $script:modeFixture = 'api'; $script:gatewayFixture = 'Owned'
     $result = & $switchImpl 'official'
     Assert-True ($result.Ok -and ($script:modeSteps -join ',') -eq 'stop-desktop,switch,stop-gateway,start-desktop') 'T38 official mode stops gateway after configuration switch'
-    $script:modeSteps.Clear(); $script:desktopRunning = $false
+    Reset-ClaudeModeFixture; $script:modeFixture = 'api'; $script:gatewayFixture = 'Owned'; $script:desktopRunning = $false
     $result = & $switchImpl 'official'
     Assert-True ($result.Ok -and ($script:modeSteps -join ',') -eq 'switch,stop-gateway') 'T38 previously stopped desktop remains stopped'
+
+    # Execute the real background worker against controlled identity fixtures.
+    $startSrc = (Get-Command Start-ClaudeControl).ScriptBlock.ToString()
+    $m = [regex]::Match($startSrc, "(?s)\`$worker\s*=\s*@'\r?\n(.*?)\r?\n'@")
+    Assert-True $m.Success 'T38 extracted Claude control worker'
+    $worker = [scriptblock]::Create($m.Groups[1].Value)
+    function Initialize-WorkerTestHooks { }
+    function Get-ClaudeGatewayReadiness($timeout) { return @{ Reachable = $true; Status = 'healthy'; Summary = 'ok' } }
+    Reset-ClaudeModeFixture; $script:gatewayFixture = 'Owned'
+    $box = @{ Done = $false; Result = $null; Error = '' }; & $worker $box 'stop' ''
+    Assert-True ($box.Result.Ok -and $script:gatewayFixture -eq 'Stopped') 'T38 stop worker stops verified owned gateway'
+    Reset-ClaudeModeFixture; $script:gatewayFixture = 'UnknownOrOccupied'
+    $box = @{ Done = $false; Result = $null; Error = '' }; & $worker $box 'stop' ''
+    Assert-True (-not $box.Result.Ok -and -not $script:modeSteps.Contains('stop-gateway')) 'T38 stop worker preserves unknown listener'
+    Reset-ClaudeModeFixture
+    $box = @{ Done = $false; Result = $null; Error = '' }; & $worker $box 'stop' ''
+    Assert-True ($box.Result.Ok -and -not $script:modeSteps.Contains('stop-gateway')) 'T38 stop worker accepts stopped gateway'
+    $script:queuedAction = ''
+    function Start-ClaudeControl($action, $requestId, $reply) { $script:queuedAction = $action; return $true }
+    $script:claudeJob = $null
+    Handle-ClaudeManageRequest @{ action = 'stop'; requestId = 3 }
+    Assert-True ($script:queuedAction -eq 'stop') 'T38 official mode accepts stop request'
+    $script:claudeStatus = @{ Status = 'Owned'; Summary = 'fixture'; Running = $true; CanControl = $true }
+    function Get-MenuSnapshot { return @{} }
+    $menuSnapshot = Get-UnifiedMenuSnapshot
+    Assert-True ($menuSnapshot.ClaudeRunning -and $menuSnapshot.ClaudeCanControl -and $menuSnapshot.ClaudeSummary -eq $warningText) 'T38 official tray snapshot exposes residual gateway'
+    $script:sentUi.Clear(); $script:menuBuilds = 0; $script:exitPending = $true
+    function Build-Menu { $script:menuBuilds++ }
+    function Show-TrayBalloon($timeout, $title, $message, $icon, $isError) { }
+    $script:claudeJob = @{ Action = 'stop'; RequestId = 3; Reply = $true; Handle = @{ IsCompleted = $true }; PS = $null; Runspace = $null;
+        Box = @{ Result = @{ Ok = $true; Error = ''; Message = ''; Status = 'Stopped'; Summary = 'fixture'; Running = $false; CanControl = $false; Mode = 'official'; ModeItems = @() } } }
+    Complete-ClaudeControl
+    Assert-True (@($script:sentUi | Where-Object { $_.type -eq 'claudeStatusPush' -and $_.claudeMode -eq 'official' -and -not $_.claudeRunning }).Count -eq 1 -and $script:menuBuilds -eq 1) 'T38 successful official stop pushes status and refreshes menu'
 
     $trayWin = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\TrayMenuWindow.cs'))
     Assert-True ($trayWin.Contains('CollapseSubmenu(hookClaudeModeSubmenu)') -and $trayWin.Contains('modeMenu.PointerEntered += (_, _) => onPromote();')) 'T38 native Claude tertiary menu has Esc and promotion hooks'
     $tray = [IO.File]::ReadAllText((Join-Path $srcDir 'tray.ps1'))
-    Assert-True ($tray.Contains("(Get-ClaudeDesktopModeState).Mode -eq 'api'")) 'T38 auto-start requires API mode'
+    Assert-True ($tray.Contains("`$startupMode -eq 'api'") -and $tray.Contains('autoStartGateways') -and $tray.Contains("' + `$startupMode + '")) 'T38 auto-start and log distinguish API and other modes'
+    $exitSource = (Get-Command Finalize-ExitTray).ScriptBlock.ToString()
+    Assert-True ($exitSource.IndexOf('nativeUiTimer.Stop()') -lt $exitSource.IndexOf('showSettingsEvent.Dispose()') -and $exitSource.Contains('nativeUiTimer = $null') -and $exitSource.Contains('showSettingsEvent = $null') -and $exitSource.Contains('exitPending = $true')) 'T38 exit disposes timer before event'
+    Assert-True ($tray.Contains('catch [ObjectDisposedException]') -and $tray.Contains('$null -ne $script:showSettingsEvent')) 'T38 timer guards disposed event'
     $script:claudeConfigLibraryDir = $null
 }
 

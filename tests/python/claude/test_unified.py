@@ -36,7 +36,10 @@ class UnifiedTests(unittest.TestCase):
                                        "provider_endpoints": {"claude-fixture": "https://example.test"}})
 
     def call(self, *args, input=None):
+        local = self.root / "local"
+        local.mkdir(exist_ok=True)
         return subprocess.run([sys.executable, "-B", "-m", "gateway", *args], input=input,
+                              env={**os.environ, "LOCALAPPDATA": str(local)},
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", timeout=20)
 
     def test_dpapi_bytes_description_and_text(self):

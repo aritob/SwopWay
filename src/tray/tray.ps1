@@ -4130,8 +4130,9 @@ function Build-Menu {
         $claudeStateItem.Enabled = $false
         [void]$claudeMenu.DropDownItems.Add($claudeStateItem)
         $claudeRunning = [bool]$snapshot.ClaudeRunning
-        $claudeActionLabel = if ($claudeRunning) { '重启网关' } else { '启动网关' }
-        $claudeActionName = if ($claudeRunning) { 'restart' } else { 'start' }
+        $claudeResidual = ($snapshot.ClaudeMode -eq 'official' -and $claudeRunning)
+        $claudeActionLabel = if ($claudeResidual) { '停止网关' } elseif ($claudeRunning) { '重启网关' } else { '启动网关' }
+        $claudeActionName = if ($claudeResidual) { 'stop' } elseif ($claudeRunning) { 'restart' } else { 'start' }
         $claudeAction = New-Object System.Windows.Forms.ToolStripMenuItem $claudeActionLabel
         $claudeAction.Enabled = [bool]$snapshot.ClaudeCanControl
         $claudeAction.Add_Click({ $null = Start-ClaudeControl $claudeActionName }.GetNewClosure())
@@ -4441,7 +4442,11 @@ function Open-SettingsWindow {
 # 退出先问界面：设置窗口有草稿或正在保存时由界面决定是否继续。
 # 送达确认只等几秒；用户决定期间不设强制退出时限。
 function Finalize-ExitTray {
-    $script:exitPending = $false
+    $script:exitPending = $true
+    if ($script:nativeUiTimer) {
+        try { $script:nativeUiTimer.Stop(); $script:nativeUiTimer.Dispose() } catch { }
+        $script:nativeUiTimer = $null
+    }
     $script:exitRequestId = 0
     $script:exitAckDeadline = $null
     try {
@@ -4454,7 +4459,8 @@ function Finalize-ExitTray {
     } catch { Write-TrayLog ('[claude] 停止 Claude Code 网关失败：' + $_.Exception.Message) }
     Stop-NativeUi
     try { $script:ni.Visible = $false; $script:ni.Dispose() } catch { }
-    try { $script:showSettingsEvent.Dispose() } catch { }
+    try { if ($script:showSettingsEvent) { $script:showSettingsEvent.Dispose() } } catch { }
+    $script:showSettingsEvent = $null
     foreach ($held in @($unifiedMutex, $thinMutex, $mutex, $legacyMutex)) { try { $held.ReleaseMutex(); $held.Dispose() } catch { } }
     [System.Windows.Forms.Application]::Exit()
 }
@@ -4534,9 +4540,9 @@ function Invoke-NativeMenuCommand($msg) {
         Open-CodexFromTray
         return
     }
-    if ($action -eq 'claudeStart' -or $action -eq 'claudeRestart') {
+    if ($action -in @('claudeStart', 'claudeRestart', 'claudeStop')) {
         $script:nativeShownRequest = 0
-        $operation = if ($action -eq 'claudeStart') { 'start' } else { 'restart' }
+        $operation = if ($action -eq 'claudeStart') { 'start' } elseif ($action -eq 'claudeStop') { 'stop' } else { 'restart' }
         if (-not (Start-ClaudeControl $operation)) { Write-TrayLog '[claude] 操作进行中，未重复执行。' }
         return
     }
@@ -5059,17 +5065,24 @@ $script:nativeUiTimer.Add_Tick({
     try { Drain-NativeUi } catch { Write-TrayLog ('[ui] 排空失败：' + $_.Exception.Message) }
     try { Complete-ClaudeControl } catch { Write-TrayLog ('[claude] 处理结果失败：' + $_.Exception.Message) }
     try { Complete-CodexControl } catch { Write-TrayLog ('[codex] 处理结果失败：' + $_.Exception.Message) }
-    try { if ($script:showSettingsEvent.WaitOne(0)) { Open-SettingsWindow } } catch { Write-TrayLog ('[ui] 唤醒失败：' + $_.Exception.Message) }
+    try {
+        if (-not $script:exitPending -and $null -ne $script:showSettingsEvent -and $script:showSettingsEvent.WaitOne(0)) { Open-SettingsWindow }
+    } catch [ObjectDisposedException] { } catch { Write-TrayLog ('[ui] 唤醒失败：' + $_.Exception.Message) }
     try { if (-not $script:exitPending -and -not $script:claudeJob -and (Get-Date) -ge $script:claudeNextStatus) { $null = Start-ClaudeControl 'status' } } catch { }
 })
 $script:nativeUiTimer.Start()
 try {
     if (Test-Path -LiteralPath $lgClaudeConfigPath) {
         $prefsStart = Get-UiPrefs
-        if ([bool]$prefsStart.autoStartGateways -and (Get-ClaudeDesktopModeState).Mode -eq 'api') {
+        $startupMode = (Get-ClaudeDesktopModeState).Mode
+        if ([bool]$prefsStart.autoStartGateways -and $startupMode -eq 'api') {
             $null = Start-ClaudeControl 'start'
         } else {
-            Write-TrayLog '[claude] 已关闭“启动时自动启动网关”，启动阶段仅检测状态。'
+            if ([bool]$prefsStart.autoStartGateways) {
+                Write-TrayLog ('[claude] 当前模式为 ' + $startupMode + '，启动阶段仅检测状态。')
+            } else {
+                Write-TrayLog '[claude] 已关闭“启动时自动启动网关”，启动阶段仅检测状态。'
+            }
             $null = Start-ClaudeControl 'status'
         }
     }

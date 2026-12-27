@@ -408,20 +408,21 @@ public sealed class TrayMenuWindow : Window
         AutomationProperties.SetName(claudeMenu, "Claude Code");
         claudeMenu.Loaded += (_, _) => onPromote();
         claudeMenu.PointerEntered += (_, _) => onPromote();
-        string claudeSummary = message.ClaudeMode == "official" ? "Claude账号登录"
+        bool claudeResidual = message.ClaudeMode == "official" && message.ClaudeRunning;
+        string claudeSummary = claudeResidual ? "账号登录，网关仍在运行" : message.ClaudeMode == "official" ? "Claude账号登录"
             : string.IsNullOrEmpty(message.ClaudeSummary) ? "正在检查…" : message.ClaudeSummary;
         claudeMenu.Items.Add(new MenuFlyoutItem { Text = "状态：" + claudeSummary, IsEnabled = false });
-        bool claudeRunning = message.ClaudeMode != "official" && message.ClaudeRunning;
+        bool claudeRunning = message.ClaudeRunning;
         var claudeAction = new MenuFlyoutItem
         {
-            Text = claudeRunning ? "重启网关" : "启动网关",
-            IsEnabled = message.ClaudeMode != "official" && message.ClaudeCanControl
+            Text = claudeResidual ? "停止网关" : claudeRunning ? "重启网关" : "启动网关",
+            IsEnabled = (message.ClaudeMode != "official" || claudeResidual) && message.ClaudeCanControl
         };
         claudeAction.Click += (_, _) => onCommand(flyout, new UiMessage
         {
             Type = "menuCommand",
             RequestId = requestId,
-            Action = claudeRunning ? "claudeRestart" : "claudeStart"
+            Action = claudeResidual ? "claudeStop" : claudeRunning ? "claudeRestart" : "claudeStart"
         });
         claudeMenu.Items.Add(claudeAction);
         claudeModeMenu = null;
@@ -602,6 +603,18 @@ public sealed class TrayMenuWindow : Window
             !codexOfficial.Items[1].IsEnabled &&
             modeOfficial is not null && modeOfficial.Items.Count == 2,
             "Codex tray submenu disables 启动网关 in ChatGPT login mode");
+
+        var residual = new UiMessage
+        {
+            ClaudeMode = "official", ClaudeSummary = "账号登录，网关仍在运行", ClaudeRunning = true, ClaudeCanControl = true, ClaudeModes = modes
+        };
+        BuildMenuCore(residual, 4, (_, _) => { }, () => { }, out var claudeResidual, out _, out _, out var residualModes);
+        ClaudeSettingsView.Require(claudeResidual.Items.Count == 4 &&
+            ((MenuFlyoutItem)claudeResidual.Items[0]).Text == "状态：账号登录，网关仍在运行" &&
+            ((MenuFlyoutItem)claudeResidual.Items[1]).Text == "停止网关" && claudeResidual.Items[1].IsEnabled &&
+            claudeResidual.Items.All(i => i is not ToggleMenuFlyoutItem) && claudeResidual.Items[2] is MenuFlyoutSeparator &&
+            residualModes is not null && ReferenceEquals(claudeResidual.Items[3], residualModes) && residualModes.Items.Count == 2,
+            "Claude tray exposes residual gateway stop and preserves mode submenu");
     }
 
     [DllImport("user32.dll")]

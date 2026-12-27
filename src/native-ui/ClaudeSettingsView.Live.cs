@@ -60,7 +60,8 @@ public sealed partial class ClaudeSettingsView
         ModelList.IsEnabled = liveLoaded && liveInitialized && !liveBusy;
         RefreshButton.IsEnabled = !liveBusy;
         LogsButton.IsEnabled = !liveBusy;
-        RestartButton.IsEnabled = liveLoaded && liveInitialized && !liveBusy && !modeSwitchBusy && claudeMode == "api" && claudeCanControl;
+        RestartButton.IsEnabled = !liveBusy && !modeSwitchBusy && claudeCanControl &&
+            ((liveLoaded && liveInitialized && claudeMode == "api") || (claudeMode == "official" && claudeRunning));
     }
 
     private void SetLiveBusy(bool value, bool committing = false)
@@ -235,7 +236,15 @@ public sealed partial class ClaudeSettingsView
         HealthyIcon.Visibility = Visibility.Collapsed;
         StoppedIcon.Visibility = Visibility.Collapsed;
         WarningIcon.Visibility = Visibility.Collapsed;
-        if (claudeMode == "official")
+        if (claudeMode == "official" && claudeRunning)
+        {
+            WarningIcon.Visibility = Visibility.Visible;
+            GatewayStatus.Text = "账号登录，网关仍在运行"; StatusHint.Text = "残留本地网关";
+            GatewayAddress.Text = $"127.0.0.1:{(result.ClaudePort > 0 ? result.ClaudePort : 4100)} · 仅限本机访问";
+            RestartButton.Content = "停止网关";
+            ToolTipService.SetToolTip(RestartButton, "停止残留的 Claude Code 本地网关");
+        }
+        else if (claudeMode == "official")
         {
             HealthyIcon.Visibility = Visibility.Visible;
             GatewayStatus.Text = "Claude账号登录"; StatusHint.Text = "";
@@ -347,9 +356,9 @@ public sealed partial class ClaudeSettingsView
     {
         if (liveClient is null || liveBusy)
             return;
-        string action = claudeRunning ? "restart" : "start";
+        string action = claudeMode == "official" && claudeRunning ? "stop" : claudeRunning ? "restart" : "start";
         SetLiveBusy(true, committing: true);
-        Notify(claudeRunning ? "正在重启网关…" : "正在启动网关…");
+        Notify(action == "stop" ? "正在停止网关…" : claudeRunning ? "正在重启网关…" : "正在启动网关…");
         try
         {
             var result = await App.ManageClaudeAsync(action);

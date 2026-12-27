@@ -106,6 +106,14 @@ models:
     if (-not $started.Ok) { throw ('Owned fixture did not start: ' + [string]$started.Error) }
     $first = Get-ClaudeGatewayIdentity
     if ($first.State -ne 'Owned') { throw 'Owned fixture identity was not verified.' }
+    if (-not $started.Started -or $started.StartedIdentity.Pid -ne $first.Pid -or $started.StartedIdentity.StartTicks -ne $first.StartTicks) {
+        throw 'Fixture launch identity was not attributed to the started process.'
+    }
+    $reused = Start-ClaudeGateway
+    if (-not $reused.Ok -or $reused.Started) { throw 'Existing gateway was incorrectly attributed to a new launch.' }
+    $wrongIdentity = @{ Pid = $first.Pid; StartTicks = 'wrong'; Port = $first.Port }
+    $refused = Stop-ClaudeGateway $wrongIdentity
+    if ($refused.Ok -or (Get-ClaudeGatewayIdentity).State -ne 'Owned') { throw 'Changed expected identity was not safely rejected.' }
     $restarted = Restart-ClaudeGateway
     if (-not $restarted.Ok) { throw ('Owned fixture restart failed: ' + [string]$restarted.Error) }
     $second = Get-ClaudeGatewayIdentity
@@ -156,6 +164,9 @@ write_dpapi_store(os.environ["LGA_CTL_STORE"], {"master_key": "fixture-master", 
     if (-not $started.Ok) { throw ('Packaged fixture did not start: ' + [string]$started.Error) }
     $actual = Get-ClaudeGatewayIdentity
     if ($actual.State -ne 'Owned') { throw 'Packaged fixture identity was not verified.' }
+    if (-not $started.Started -or $started.StartedIdentity.Pid -ne $actual.Pid -or $started.StartedIdentity.StartTicks -ne $actual.StartTicks) {
+        throw 'Packaged launch identity was not attributed to the started process.'
+    }
     $actualProcess = $actual.Process
     $null = $actualProcess.Handle
     $control = Invoke-ClaudeGatewayControl 'status' 'GET' 3000
