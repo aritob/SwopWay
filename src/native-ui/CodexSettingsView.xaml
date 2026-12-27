@@ -253,6 +253,7 @@
                                                 </MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
                                             <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem Text="测试连接" Tag="{x:Bind}" Click="OnProviderTest"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE9D9;" /></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="删除" Tag="{x:Bind}" Click="OnProviderDelete">
                                                 <MenuFlyoutItem.Icon>
                                                     <FontIcon Glyph="&#xE74D;" />

@@ -104,6 +104,16 @@ def run():
         assert bridge("get_mode", location)["mode"] == "official" and entry_path.read_bytes() == entry_before
         assert bridge("switch_mode", {**location, "target_mode": "api"})["entry_id"] == created["entry_id"]
         assert entry_path.read_bytes() == entry_before
+        assert bridge("get_desktop_sync", location)["status"] == "in_sync"
+        edited = json.loads(entry_before)
+        edited["inferenceGatewayApiKey"] = "fixture-obsolete"
+        edited["fixtureUnknown"] = "preserve"
+        entry_path.write_text(json.dumps(edited), encoding="utf-8")
+        assert bridge("get_desktop_sync", location)["master_key_mismatch"]
+        sync = bridge("sync_desktop_entry", {**location, "backup_dir": str(tmp / "desktop-backups")})
+        assert sync["synced"] and Path(sync["backup_path"]).is_file()
+        assert json.loads(entry_path.read_text(encoding="utf-8"))["fixtureUnknown"] == "preserve"
+        assert bridge("get_desktop_sync", location)["status"] == "in_sync"
         print("PASS: packaged Claude desktop bridge creation, preservation and reuse", flush=True)
         check = subprocess.run([str(EXE), "claude", "--config", str(config), "--check"], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)

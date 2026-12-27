@@ -4679,7 +4679,9 @@ function Complete-NativeUiMessage($msg) {
         "claudeManage" { Handle-ClaudeManageRequest $msg }
         "claudeSwitchMode" { Handle-ClaudeModeSwitchRequest $msg }
         "claudeSettings" { Handle-ClaudeSettingsRequest $msg }
+        "claudeSyncDesktop" { Handle-ClaudeDesktopSyncRequest $msg }
         "codexManage" { Handle-CodexManageRequest $msg }
+        "codexTestProvider" { Handle-CodexTestProviderRequest $msg }
         "setStartup" {
             $reqId = 0
             try { $reqId = [int]$msg.requestId } catch { $reqId = 0 }

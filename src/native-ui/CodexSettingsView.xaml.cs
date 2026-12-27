@@ -471,6 +471,8 @@ public sealed partial class CodexSettingsView : UserControl
         int index = draft is null ? -1 : providers.IndexOf(draft);
         if (up is not null) up.IsEnabled = !saving && index > 0;
         if (down is not null) down.IsEnabled = !saving && index >= 0 && index < providers.Count - 1;
+        var test = menu.Items.OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Text == "测试连接");
+        if (test is not null) test.IsEnabled = !saving && !providerDialogOpen;
     }
 
     private async void OnProviderMoveUp(object sender, RoutedEventArgs e)
@@ -483,6 +485,26 @@ public sealed partial class CodexSettingsView : UserControl
     {
         if (sender is MenuFlyoutItem { Tag: ProviderDraft draft })
             await MoveProviderImmediateAsync(draft, 1);
+    }
+
+    private async void OnProviderTest(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: ProviderDraft draft } || saving || providerDialogOpen) return;
+        if (!draft.HasKey || draft.Models.Count == 0 || draft.IsNew) {
+            ShowBar(InfoBarSeverity.Warning, "无法测试", "请先保存该提供商的 API Key 并至少配置一个模型后再测试连接。"); return;
+        }
+        var confirm = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = "测试连接",
+            Content = "测试将向目标提供商发送一条极短真实推理请求，可能产生极少量接口费用，是否继续？",
+            PrimaryButtonText = "开始测试", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        saving = true;
+        try {
+            UiMessage result = await App.TestCodexProviderAsync(draft.ProviderId, draft.Models[0].Slug);
+            ShowBar(result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error, "连接测试", result.Message);
+            var dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = "连接测试", Content = result.Message, CloseButtonText = "关闭" };
+            await dialog.ShowAsync();
+        } catch (Exception ex) { ShowBar(InfoBarSeverity.Error, "连接测试", ex.Message); }
+        finally { saving = false; }
     }
 
     private async Task MoveProviderImmediateAsync(ProviderDraft draft, int delta)
@@ -624,6 +646,8 @@ public sealed partial class CodexSettingsView : UserControl
     {
         ClaudeSettingsView.Require(CodexGatewayActions.Children.Count == 4,
             "Codex top card has 4 action controls including more menu");
+        ClaudeSettingsView.Require(ProviderList.ItemTemplate.LoadContent() is DependencyObject providerTemplate && ClaudeSettingsView.TemplateHasTestConnection(providerTemplate),
+            "Codex provider menu includes connection test");
 
         var create = new ProviderEditorDialog(["existing"]);
         create.VerifyDefaultsAndValidation();

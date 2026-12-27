@@ -163,6 +163,17 @@ def run():
                  claudeMode="api", claudeSummary="fixture ready", claudeCanControl=True)
             result_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeModeResult")
             assert result_event.get("ok") is True and result_event.get("claudeMode") == "api"
+            send(type="uiTestCommand", text="claudeSyncDesktop")
+            sync = wait_for("claudeSyncDesktop")
+            send(type="claudeSyncDesktopResult", requestId=sync["requestId"], ok=True, message="fixture")
+            event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeSyncDesktopResult")
+            assert event.get("ok") is True
+            send(type="uiTestCommand", text="codexTestProvider")
+            test = wait_for("codexTestProvider")
+            assert test.get("providerId") == "fixture" and test.get("modelName") == "fixture-model"
+            send(type="codexTestProviderResult", requestId=test["requestId"], ok=True, message="fixture")
+            event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexTestProviderResult")
+            assert event.get("ok") is True
             send(type="claudeStatusPush", ok=True, claudeMode="official", claudeSummary="账号登录，网关仍在运行",
                  claudePort=4100, claudeRunning=True, claudeCanControl=True)
             push_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeStatusPush")

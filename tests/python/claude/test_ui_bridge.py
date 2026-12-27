@@ -293,6 +293,32 @@ class UiBridgeTests(unittest.TestCase):
         self.assertNotIn("fixture-provider-one", json.dumps(reply))
         self.assertNotIn("fixture-pr", json.dumps(reply))
 
+    def test_provider_error_classification_and_no_redirect(self):
+        client_type = httpx.Client
+        for code, expected in [(302, "重定向"), (401, "鉴权失败"), (403, "鉴权失败"),
+                               (404, "接口地址或模型不可用"), (429, "限流"), (500, "上游服务异常")]:
+            with self.subTest(code=code):
+                calls = []
+                def handler(request):
+                    calls.append(str(request.url))
+                    return httpx.Response(code, headers={"Location": "https://example.invalid/redirect"}, text="fixture-provider-one")
+                with patch.object(ui_bridge.httpx, "Client", side_effect=lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs)):
+                    reply = self.request("test_provider", alias="claude-one")
+                self.assertFalse(reply["data"]["success"])
+                self.assertIn(expected, reply["data"]["message"])
+                self.assertNotIn("fixture-provider-one", json.dumps(reply))
+                self.assertEqual(len(calls), 1)
+        for error, expected in [(httpx.ConnectError("fixture"), "地址不可达"), (httpx.ReadTimeout("fixture"), "超时")]:
+            with self.subTest(error=type(error).__name__):
+                def handler(_request): raise error
+                with patch.object(ui_bridge.httpx, "Client", side_effect=lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs)):
+                    reply = self.request("test_provider", alias="claude-one")
+                self.assertIn(expected, reply["data"]["message"])
+        with patch.object(ui_bridge.httpx, "Client", side_effect=lambda **kwargs: client_type(
+                transport=httpx.MockTransport(lambda _request: httpx.Response(401, text="fixture-provider")), **kwargs)):
+            reply = self.request("test_provider", alias="claude-one")
+        self.assertNotIn("fixture-provider", json.dumps(reply))
+
     def test_unknown_action_cannot_run_commands(self):
         reply = self.request("restart", command="arbitrary")
         self.assertFalse(reply["ok"])

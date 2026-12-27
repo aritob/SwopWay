@@ -1,7 +1,7 @@
 """Inspect and switch Claude Desktop's local third-party inference library.
 
-The desktop application must be stopped by the caller before switching.  This
-module never returns credentials to the bridge and never overwrites entries.
+The desktop application must be stopped by the caller before switching or
+explicit synchronization. This module never returns credentials to the bridge.
 """
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -172,6 +173,106 @@ def build_local_gateway_entry(config: GatewayConfig, master_key: str) -> dict[st
     return {"inferenceProvider": "gateway", "inferenceCredentialKind": "static",
             "inferenceGatewayBaseUrl": f"http://127.0.0.1:{config.port}",
             "inferenceGatewayApiKey": master_key, "inferenceModels": models}
+
+
+def default_desktop_backup_dir() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "backups" / "claude-3p"
+
+
+def inspect_desktop_sync(config_path: Path, *, library_dir: Path | None = None,
+                         check_policy: bool = True) -> dict[str, Any]:
+    library = Path(library_dir) if library_dir is not None else default_config_library_dir()
+    state = inspect_desktop_mode(config_path, library_dir=library, check_policy=check_policy)
+    if not state["can_switch"]:
+        return {"status": "blocked", "can_sync": False, "reason": state["reason"]}
+    entry_id = state["managed_entry_id"]
+    if entry_id is None:
+        return {"status": "no_entry", "can_sync": False, "reason": "尚未创建本机网关桌面条目，切换至 API接入 时将自动创建。"}
+    try:
+        if not Path(config_path).exists() or needs_initialization(config_path):
+            return {"status": "uninitialized", "can_sync": False, "reason": INITIALIZE_REASON}
+        store = snapshot(config_path, readonly=True)
+        master = validate_master_key(store.payload.get("master_key"))
+    except Exception:
+        return {"status": "uninitialized", "can_sync": False, "reason": INITIALIZE_REASON}
+    try:
+        entry = _read_object(_entry_path(library, entry_id))
+    except (OSError, ValueError, UnicodeError, TypeError):
+        return {"status": "corrupt", "can_sync": False, "reason": CORRUPT_REASON}
+    models = entry.get("inferenceModels")
+    existing = [m["name"] for m in models if isinstance(m, dict) and isinstance(m.get("name"), str)] if isinstance(models, list) else []
+    target = list(store.config.models)
+    added = [m for m in target if m not in set(existing)]
+    removed = [m for m in existing if m not in set(target)]
+    reordered = not added and not removed and existing != target
+    mismatch = entry.get("inferenceGatewayApiKey") != master
+    parts = []
+    if mismatch: parts.append("主口令已变更")
+    if added: parts.append(f"新增 {len(added)} 个模型")
+    if removed: parts.append(f"移除 {len(removed)} 个模型")
+    if reordered: parts.append("模型顺序已调整")
+    return {"status": "out_of_sync" if parts else "in_sync", "can_sync": True, "entry_id": entry_id.replace(master, "[已隐藏]"),
+            "master_key_mismatch": mismatch, "models_added": [m.replace(master, "[已隐藏]") for m in added],
+            "models_removed": [m.replace(master, "[已隐藏]") for m in removed],
+            "models_reordered": reordered, "summary": "；".join(parts) if parts else "已与当前网关配置同步"}
+
+
+def merge_local_gateway_entry(existing_doc: dict[str, Any], config: GatewayConfig, master_key: str) -> dict[str, Any]:
+    result = dict(existing_doc)
+    result.update(inferenceProvider="gateway", inferenceCredentialKind="static", inferenceGatewayApiKey=master_key)
+    old = existing_doc.get("inferenceModels")
+    by_name = {item["name"]: item for item in old if isinstance(item, dict) and isinstance(item.get("name"), str)} if isinstance(old, list) else {}
+    defaults = build_local_gateway_entry(config, master_key)["inferenceModels"]
+    models = [dict(by_name.get(item["name"], item)) for item in defaults]
+    tiers = {}
+    for item in models:
+        tier = item.get("anthropicFamilyTier")
+        if tier is not None:
+            tiers.setdefault(tier, []).append(item)
+    for items in tiers.values():
+        chosen = next((item for item in items if item.get("isFamilyDefault") is True), items[0])
+        for item in items:
+            item["isFamilyDefault"] = item is chosen
+    result["inferenceModels"] = models
+    return result
+
+
+def sync_desktop_entry(config_path: Path, *, library_dir: Path | None = None,
+                       backup_dir: Path | None = None, check_policy: bool = True) -> dict[str, Any]:
+    library = Path(library_dir) if library_dir is not None else default_config_library_dir()
+    meta_path = library / "_meta.json"
+    original_meta = _read_meta_bytes(meta_path)
+    initial = inspect_desktop_mode(config_path, library_dir=library, check_policy=check_policy)
+    entry_id = initial.get("managed_entry_id")
+    entry_path = _entry_path(library, entry_id)
+    original_entry = _read_meta_bytes(entry_path) if entry_path is not None else None
+    status = inspect_desktop_sync(config_path, library_dir=library, check_policy=check_policy)
+    current = inspect_desktop_mode(config_path, library_dir=library, check_policy=check_policy)
+    if not status.get("can_sync") or status.get("status") not in ("in_sync", "out_of_sync") or current.get("managed_entry_id") != entry_id:
+        raise DesktopModeError(status.get("reason") or "Claude 桌面版配置已变化，请刷新后重试。")
+    if status["status"] == "in_sync":
+        return {"synced": False, "changed": False, "entry_id": status["entry_id"], "message": "Claude 桌面应用配置已是最新，无需同步。"}
+    store = snapshot(config_path, readonly=True)
+    master = validate_master_key(store.payload.get("master_key"))
+    merged = merge_local_gateway_entry(json.loads(original_entry.decode("utf-8-sig")), store.config, master)
+    _verify_meta_unchanged(meta_path, original_meta)
+    if _read_meta_bytes(entry_path) != original_entry:
+        raise DesktopModeError("Claude 桌面版配置已变化，请刷新后重试。")
+    backups = Path(backup_dir) if backup_dir is not None else default_desktop_backup_dir()
+    resolved_library = library.resolve()
+    resolved_backups = backups.resolve()
+    if resolved_backups == resolved_library or resolved_library in resolved_backups.parents:
+        raise DesktopModeError("备份目录不能位于 Claude 桌面配置目录内。")
+    backups.mkdir(parents=True, exist_ok=True)
+    backup = backups / f"{entry_id}.{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}.{uuid.uuid4().hex}.json.bak"
+    with backup.open("xb") as handle:
+        handle.write(original_entry)
+    _verify_meta_unchanged(meta_path, original_meta)
+    if _read_meta_bytes(entry_path) != original_entry:
+        raise DesktopModeError("Claude 桌面版配置已变化，请刷新后重试。")
+    write_json_atomic(entry_path, merged, indent=2)
+    return {"synced": True, "changed": True, "entry_id": entry_id.replace(master, "[已隐藏]"),
+            "backup_path": str(backup).replace(master, "[已隐藏]"), "summary": status["summary"]}
 
 
 def switch_desktop_mode(config_path: Path, target_mode: str, *, library_dir: Path | None = None,

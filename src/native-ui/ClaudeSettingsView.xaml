@@ -74,6 +74,7 @@
                                         <FontIcon Glyph="&#xE72E;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="SyncDesktopMenuItem" Text="同步到 Claude 桌面应用" Click="OnSyncDesktop" />
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
@@ -167,7 +168,7 @@
                                                 </MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
                                             <MenuFlyoutSeparator />
-                                            <MenuFlyoutItem Text="测试提供商" Tag="{x:Bind}"
+                                            <MenuFlyoutItem Text="测试连接" Tag="{x:Bind}"
                                                             Click="OnProviderTest">
                                                 <MenuFlyoutItem.Icon>
                                                     <FontIcon Glyph="&#xE9D9;" />
@@ -190,7 +191,12 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <InfoBar x:Name="Feedback" Grid.Row="4" IsOpen="False" Visibility="Collapsed" IsClosable="True"
-                 Closed="OnFeedbackClosed" Severity="Informational" Title="界面预览" />
+        <StackPanel Grid.Row="4" Spacing="8">
+            <InfoBar x:Name="DesktopSyncBar" IsOpen="False" IsClosable="False" Severity="Informational">
+                <InfoBar.ActionButton><Button Content="同步到桌面应用" Click="OnSyncDesktop" /></InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar x:Name="Feedback" IsOpen="False" Visibility="Collapsed" IsClosable="True"
+                     Closed="OnFeedbackClosed" Severity="Informational" Title="界面预览" />
+        </StackPanel>
     </Grid>
 </UserControl>

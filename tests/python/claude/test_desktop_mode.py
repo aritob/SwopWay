@@ -53,6 +53,128 @@ class DesktopModeTests(unittest.TestCase):
         state = self.inspect()
         self.assertEqual((state["mode"], state["managed_entry_id"]), ("official", "existing"))
 
+    def test_sync_differences_backup_and_preserve_custom_fields(self):
+        self.entry(applied="existing")
+        path = self.library / "existing.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["inferenceGatewayApiKey"] = "old-key"
+        doc["inferenceModels"] = [
+            {"name": "claude-haiku-4-5", "anthropicFamilyTier": "haiku", "labelOverride": "custom", "isFamilyDefault": True},
+            {"name": "claude-sonnet-5-5", "anthropicFamilyTier": "sonnet", "isFamilyDefault": True},
+            {"name": "claude-sonnet-4-5", "anthropicFamilyTier": "sonnet", "isFamilyDefault": True},
+            {"name": "obsolete-model"},
+        ]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        original = path.read_bytes()
+        state = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
+        self.assertEqual(state["status"], "out_of_sync")
+        self.assertTrue(state["master_key_mismatch"])
+        self.assertEqual(state["models_removed"], ["obsolete-model"])
+        self.assertNotIn("fixture-master-secret", json.dumps(state))
+        result = desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backups", check_policy=False)
+        self.assertEqual(Path(result["backup_path"]).read_bytes(), original)
+        updated = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(updated["userField"], "preserve")
+        self.assertEqual(updated["inferenceGatewayBaseUrl"], "http://localhost:4100/")
+        self.assertEqual(updated["inferenceModels"][0]["labelOverride"], "custom")
+        sonnet = [m for m in updated["inferenceModels"] if m.get("anthropicFamilyTier") == "sonnet"]
+        self.assertEqual([m["isFamilyDefault"] for m in sonnet], [True, False])
+        self.assertEqual(updated["inferenceGatewayApiKey"], "fixture-master-secret")
+        self.assertNotIn("fixture-master-secret", json.dumps(result))
+        self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "in_sync")
+
+    def test_sync_rejects_other_port(self):
+        self.config.write_text(self.config.read_text(encoding="utf-8").replace("port: 4100", "port: 4101"), encoding="utf-8")
+        self.entry(base="http://127.0.0.1:4100", applied="existing")
+        path = self.library / "existing.json"
+        before = path.read_bytes()
+        self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "blocked")
+        with self.assertRaises(desktop_mode.DesktopModeError):
+            desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, check_policy=False)
+        self.assertEqual(path.read_bytes(), before)
+        self.entry(base="http://127.0.0.1:4100")
+        self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "no_entry")
+
+    def test_sync_rejects_concurrent_entry_or_metadata_change(self):
+        for target in ("entry", "meta"):
+            with self.subTest(target=target):
+                self.entry(applied="existing")
+                path = self.library / "existing.json"
+                original = path.read_bytes()
+                inspect = desktop_mode.inspect_desktop_sync
+                def modify(*args, **kwargs):
+                    result = inspect(*args, **kwargs)
+                    if target == "entry":
+                        path.write_bytes(original + b" ")
+                    else:
+                        (self.library / "_meta.json").write_text('{"changed":true}', encoding="utf-8")
+                    return result
+                with patch.object(desktop_mode, "inspect_desktop_sync", side_effect=modify):
+                    with self.assertRaises(desktop_mode.DesktopModeError):
+                        desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backup", check_policy=False)
+                self.assertEqual(path.read_bytes(), original + (b" " if target == "entry" else b""))
+
+    def test_bridge_sync_actions_do_not_return_master(self):
+        self.entry(applied="existing")
+        actions = ui_bridge.SettingsActions(self.config)
+        with patch.object(desktop_mode, "detect_policy_managed", return_value=(False, "")):
+            for action, args in [("get_desktop_sync", {"library_dir": str(self.library)}),
+                                 ("sync_desktop_entry", {"library_dir": str(self.library), "backup_dir": str(self.root / "backup")})]:
+                reply = ui_bridge.handle_request(json.dumps({"protocol": 1, "action": action, "args": args}), actions)
+                self.assertTrue(reply["ok"], reply)
+                self.assertNotIn("fixture-master-secret", json.dumps(reply))
+
+    def test_backup_inside_library_is_rejected(self):
+        self.entry(applied="existing")
+        path = self.library / "existing.json"
+        before = path.read_bytes()
+        with self.assertRaises(desktop_mode.DesktopModeError):
+            desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.library / "backup", check_policy=False)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse((self.library / "backup").exists())
+
+    def test_sync_status_models_reordered_and_protected_policy(self):
+        self.entry(applied="existing")
+        path = self.library / "existing.json"
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        config = desktop_mode.load_config(self.config)
+        entry.update(desktop_mode.build_local_gateway_entry(config, "fixture-master-secret"))
+        entry["inferenceModels"].reverse()
+        path.write_text(json.dumps(entry), encoding="utf-8")
+        state = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
+        self.assertEqual(state["status"], "out_of_sync")
+        self.assertTrue(state["models_reordered"])
+        self.assertEqual(state["models_added"], [])
+        self.assertEqual(state["models_removed"], [])
+        with patch.object(desktop_mode, "detect_policy_managed", return_value=(True, "policy")):
+            self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library)["status"], "blocked")
+            with self.assertRaises(desktop_mode.DesktopModeError):
+                desktop_mode.sync_desktop_entry(self.config, library_dir=self.library)
+
+    def test_sync_status_uninitialized_and_corrupt_entry(self):
+        self.entry(applied="existing")
+        self.secrets.unlink()
+        self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "uninitialized")
+        write_dpapi_store(self.secrets, {"master_key": "fixture-master-secret", "providers": {}, "provider_endpoints": {}})
+        original_reader = desktop_mode._read_object
+        calls = 0
+        def racing_reader(path):
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                raise ValueError("fixture corrupt")
+            return original_reader(path)
+        with patch.object(desktop_mode, "_read_object", side_effect=racing_reader):
+            self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "corrupt")
+
+    def test_sync_redacts_master_even_when_it_appears_in_entry_id(self):
+        self.entry(name="fixture-master-secret", applied="fixture-master-secret")
+        status = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
+        self.assertNotIn("fixture-master-secret", json.dumps(status))
+        result = desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backup", check_policy=False)
+        self.assertTrue(result["synced"])
+        self.assertNotIn("fixture-master-secret", json.dumps(result))
+
     def test_api_official_and_reuse_preserve_existing_documents(self):
         self.entry(applied="existing")
         before = (self.library / "existing.json").read_bytes()

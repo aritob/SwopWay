@@ -17,6 +17,10 @@ public partial class App : Application
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudeSettingsPending = [];
     private int claudeModeRequestId;
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudeModePending = [];
+    private int claudeSyncRequestId;
+    private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudeSyncPending = [];
+    private int codexTestRequestId;
+    private readonly Dictionary<int, TaskCompletionSource<UiMessage>> codexTestPending = [];
     private int codexStatusRequestId;
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> codexStatusPending = [];
     private int codexManageRequestId;
@@ -145,6 +149,12 @@ public partial class App : Application
             case "claudeModeResult":
                 if (claudeModePending.Remove(message.RequestId, out var claudeModeCompletion)) claudeModeCompletion.TrySetResult(message);
                 break;
+            case "claudeSyncDesktopResult":
+                if (claudeSyncPending.Remove(message.RequestId, out var syncCompletion)) syncCompletion.TrySetResult(message);
+                break;
+            case "codexTestProviderResult":
+                if (codexTestPending.Remove(message.RequestId, out var testCompletion)) testCompletion.TrySetResult(message);
+                break;
             case "claudeStatusPush":
                 settings?.OnClaudeStatusPush(message);
                 break;
@@ -179,6 +189,32 @@ public partial class App : Application
     public static void RequestSettingsClose()
     {
         if (instance?.settings is { } s) _ = s.RequestCloseAsync();
+    }
+
+    public static async Task<UiMessage> SyncClaudeDesktopAsync()
+    {
+        App app = instance ?? throw new InvalidOperationException("应用未初始化。");
+        if (IsPreview) return new UiMessage { Ok = true, Message = "同步完成（预览）。" };
+        if (app.bridge is null) return new UiMessage { Ok = false, Message = "托盘未连接。" };
+        int id = ++app.claudeSyncRequestId;
+        var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.claudeSyncPending[id] = completion;
+        app.bridge.Send(new UiMessage { Type = "claudeSyncDesktop", RequestId = id });
+        try { return await completion.Task; }
+        finally { app.claudeSyncPending.Remove(id); }
+    }
+
+    public static async Task<UiMessage> TestCodexProviderAsync(string providerId, string modelName)
+    {
+        App app = instance ?? throw new InvalidOperationException("应用未初始化。");
+        if (IsPreview) return new UiMessage { Ok = true, Message = "连接正常（预览）。" };
+        if (app.bridge is null) return new UiMessage { Ok = false, Message = "托盘未连接。" };
+        int id = ++app.codexTestRequestId;
+        var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.codexTestPending[id] = completion;
+        app.bridge.Send(new UiMessage { Type = "codexTestProvider", RequestId = id, ProviderId = providerId, ModelName = modelName });
+        try { return await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(75))) == completion.Task ? await completion.Task : new UiMessage { Ok = false, Message = "连接测试超时。" }; }
+        finally { app.codexTestPending.Remove(id); }
     }
 
     public static async Task<UiMessage> ManageClaudeAsync(string action)

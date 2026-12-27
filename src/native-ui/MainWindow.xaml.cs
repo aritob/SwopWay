@@ -187,6 +187,8 @@ public sealed partial class MainWindow : Window
         else if (action == "homeCreateShortcut") _ = App.CreateShortcutAsync("desktop");
         else if (action == "codexSwitchMode") _ = App.SwitchCodexModeAsync("api");
         else if (action == "claudeSwitchMode") _ = TestClaudeModeSwitchAsync();
+        else if (action == "claudeSyncDesktop") _ = TestClaudeSyncAsync();
+        else if (action == "codexTestProvider") _ = TestCodexProviderAsync();
         else if (action == "codexImmediateSave") _ = codex.TriggerImmediateSaveForTest();
         else if (action == "claudeSettingsList") _ = App.CallClaudeSettingsAsync("list", "{\"protocol\":1,\"action\":\"list\",\"args\":{}}", false);
         else if (action == "claudeOpenLog") App.OpenClaudeLog();
@@ -208,6 +210,16 @@ public sealed partial class MainWindow : Window
     {
         UiMessage result = await App.SwitchClaudeModeAsync("api");
         send(new UiMessage { Type = "uiTestEvent", Action = "claudeModeResult", Ok = result.Ok, ClaudeMode = result.ClaudeMode });
+    }
+    private async Task TestClaudeSyncAsync()
+    {
+        UiMessage result = await App.SyncClaudeDesktopAsync();
+        send(new UiMessage { Type = "uiTestEvent", Action = "claudeSyncDesktopResult", Ok = result.Ok });
+    }
+    private async Task TestCodexProviderAsync()
+    {
+        UiMessage result = await App.TestCodexProviderAsync("fixture", "fixture-model");
+        send(new UiMessage { Type = "uiTestEvent", Action = "codexTestProviderResult", Ok = result.Ok });
     }
     public void OnCodexStatusPush(UiMessage message)
     {

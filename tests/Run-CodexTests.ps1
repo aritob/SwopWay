@@ -6741,6 +6741,100 @@ $box.Done = $true
     $script:claudeConfigLibraryDir = $null
 }
 
+# ================================================================ T39
+Run-Case "T39" {
+    $fx = Initialize-Case "T39-desktop-sync"
+    $claudeXaml = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\ClaudeSettingsView.xaml'))
+    $codexXaml = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\CodexSettingsView.xaml'))
+    $testLabel = Chars @(0x6d4b,0x8bd5,0x8fde,0x63a5)
+    Assert-True ($claudeXaml.Contains($testLabel) -and $codexXaml.Contains($testLabel)) 'T39 both provider menus expose connection test'
+    $syncImpl = (Get-Command Invoke-ClaudeDesktopSync).ScriptBlock
+    $script:syncState = 'in_sync'; $script:syncSteps = New-Object System.Collections.ArrayList
+    $script:syncStopCode = ''; $script:claudeConfigLibraryDir = $null
+    function Invoke-ClaudeBridge($request, $mutation) {
+        $doc = $request | ConvertFrom-Json
+        [void]$script:syncSteps.Add([string]$doc.action)
+        $data = @{ status = $script:syncState; can_sync = $true; summary = 'fixture' }
+        return @{ Ok = $true; BridgeOk = $true; RawJson = (@{ ok = $true; data = $data } | ConvertTo-Json -Compress) }
+    }
+    function Get-ClaudeDesktopAppInfo { return @{ ExePath = 'fixture' } }
+    function Get-ClaudeDesktopProcessSnapshot($app) { return @{ Ok = $true; Items = @(@{ Id = 5; StartTicks = '1'; ExePath = 'fixture' }) } }
+    function Stop-ClaudeDesktopGracefully($app, $approved) {
+        [void]$script:syncSteps.Add('stop')
+        if ($script:syncStopCode) { return @{ Ok = $false; Code = $script:syncStopCode; Error = 'fixture stop failure' } }
+        return @{ Ok = $true }
+    }
+    function Start-ClaudeDesktop($app) { [void]$script:syncSteps.Add('start'); return @{ Ok = $true } }
+    $result = & $syncImpl
+    Assert-True ($result.Ok -and ($script:syncSteps -join ',') -eq 'get_desktop_sync') 'T39 unchanged entry does not close desktop'
+    $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'
+    $result = & $syncImpl
+    Assert-True ($result.Ok -and ($script:syncSteps -join ',') -eq 'get_desktop_sync,stop,sync_desktop_entry,start,get_desktop_sync') 'T39 changed entry closes and restores desktop'
+    foreach ($code in @('CLIENT_TIMEOUT', 'CLIENT_REPLACED')) {
+        $script:syncSteps.Clear(); $script:syncStopCode = $code
+        $result = & $syncImpl
+        Assert-True (-not $result.Ok -and -not $script:syncSteps.Contains('sync_desktop_entry') -and -not $script:syncSteps.Contains('start')) ('T39 failed close preserves desktop: ' + $code)
+    }
+    $testImpl = (Get-Command Invoke-CodexProviderTest).ScriptBlock
+    $script:testCodexSecure = Join-Path $fx.Dir 'secure.json'
+    $script:testProviderPort = 0
+    function Get-ManagedProviders { return @(@{ Provider = 'fixture'; Label = 'fixture'; Builtin = $false; Models = @(@{ Slug = 'model-fixture' }) }) }
+    function Get-LiteGatewaySecurePath { return $script:testCodexSecure }
+    function Unprotect-LiteGatewaySecret($value) { return 'fixture-secret-123' }
+    foreach ($code in @(200, 401, 403, 404, 429, 500, 302)) {
+        $probe = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $probe.Start()
+        $port = [int]$probe.LocalEndpoint.Port; $probe.Stop()
+        $ready = Join-Path $fx.Dir ('ready-' + $code)
+        $server = Start-Job -ArgumentList $port, $ready, $code -ScriptBlock {
+            param($port, $ready, $code)
+            $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, [int]$port)
+            try {
+                $listener.Start(); [IO.File]::WriteAllText($ready, 'ready')
+                $client = $listener.AcceptTcpClient()
+                try {
+                    $stream = $client.GetStream(); $buffer = New-Object byte[] 8192; $null = $stream.Read($buffer, 0, $buffer.Length)
+                    $body = [Text.Encoding]::UTF8.GetBytes($(if ($code -eq 429) { 'fixture-secret' } else { 'fixture-secret-123' }))
+                    $header = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code fixture`r`nContent-Length: $($body.Length)`r`nConnection: close`r`nLocation: http://127.0.0.1:1/`r`n`r`n")
+                    $stream.Write($header, 0, $header.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
+                } finally { $client.Dispose() }
+            } finally { $listener.Stop() }
+        }
+        try {
+            $limit = [DateTime]::UtcNow.AddSeconds(15)
+            while (-not (Test-Path -LiteralPath $ready) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 50 }
+            Assert-True (Test-Path -LiteralPath $ready) 'T39 loopback fixture ready'
+            $secure = @{ protected = $true; credentials = @{ fixture = @{ protected = $true; token = 'fixture'; baseUrl = ('http://127.0.0.1:' + $port) } } } | ConvertTo-Json -Compress -Depth 5
+            Write-Utf8 $script:testCodexSecure $secure
+            $result = & $testImpl 'fixture' 'model-fixture'
+            Assert-True ([bool]$result.Ok -eq ($code -eq 200)) ('T39 status classification: ' + $code)
+            Assert-True (-not $result.Message.Contains('fixture-secret')) ('T39 credential redaction: ' + $code)
+            $expected = switch ($code) { 302 { 'HTTP 3xx' } 401 { 'HTTP 401/403' } 403 { 'HTTP 401/403' } 404 { 'HTTP 404' } 429 { 'HTTP 429' } 500 { 'HTTP 5xx' } default { '' } }
+            if ($expected) { Assert-True ($result.Message.Contains($expected)) ('T39 expected error category: ' + $code) }
+            Wait-Job $server -Timeout 5 | Out-Null
+        } finally { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
+    }
+    Remove-Item -LiteralPath $script:testCodexSecure -Force
+    $result = & $testImpl 'fixture' 'model-fixture'
+    Assert-True (-not $result.Ok) 'T39 missing credential rejected'
+    $result = & $testImpl 'fixture' 'unconfigured-model'
+    Assert-True (-not $result.Ok) 'T39 missing model rejected'
+    $script:testHooks = @{ CodexTestProvider = { param($provider, $model) return @{ Ok = $true; Message = ($provider + ':' + $model) } } }
+    $workerText = @'
+param($box)
+Initialize-WorkerTestHooks
+$box.Result = Invoke-CodexProviderTest 'fixture' 'model-fixture'
+$box.Done = $true
+'@
+    $workerJob = New-WorkerJob $workerText @()
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        while (-not $workerJob.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+        Assert-True $workerJob.Handle.IsCompleted 'T39 provider test worker completes'
+        $null = $workerJob.PS.EndInvoke($workerJob.Handle)
+        Assert-True ($workerJob.Box.Result.Ok -and $workerJob.Box.Result.Message -eq 'fixture:model-fixture') 'T39 provider test hook works in worker'
+    } finally { $workerJob.PS.Dispose(); $workerJob.Runspace.Close(); $workerJob.Runspace.Dispose() }
+}
+
 # ---------------------------------------------------------------- summary
 Write-Host "----------------------------------------"
 Write-Host ("PASS: " + $script:passCount + "   FAIL: " + $script:failCount)

@@ -39,6 +39,16 @@ public sealed partial class ClaudeSettingsView : UserControl
             throw new InvalidOperationException(description);
     }
 
+    internal static bool TemplateHasTestConnection(DependencyObject node)
+    {
+        if (node is Button button && button.Flyout is MenuFlyout flyout &&
+            flyout.Items.OfType<MenuFlyoutItem>().Any(item => item.Text == "测试连接")) return true;
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+            if (TemplateHasTestConnection(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i))) return true;
+        return false;
+    }
+
     internal void VerifySelfTest()
     {
         Require(Models.Count == 3 && ModelList.Items.Count == 3, "three fixture models");
@@ -56,6 +66,14 @@ public sealed partial class ClaudeSettingsView : UserControl
         Require(Feedback.Visibility == Visibility.Collapsed, "Claude hidden InfoBar collapses");
         Require(GatewayActions.Children.Count == 4, "Claude top card has 4 action controls including more menu");
         Require(ClaudeModeOfficialItem is not null && ClaudeModeApiItem is not null, "Claude mode menu items loaded");
+        Require(SyncDesktopMenuItem?.Text == "同步到 Claude 桌面应用" && DesktopSyncBar is not null, "Claude desktop sync controls loaded");
+        Require(ModelList.ItemTemplate.LoadContent() is DependencyObject modelTemplate && TemplateHasTestConnection(modelTemplate), "Claude model menu includes connection test");
+        using (var syncData = System.Text.Json.JsonDocument.Parse("{\"status\":\"out_of_sync\",\"summary\":\"fixture\",\"models_added\":[\"new\"],\"models_removed\":[]}"))
+            ApplyDesktopSyncState(syncData.RootElement);
+        Require(DesktopSyncBar!.IsOpen && desktopSyncPreview.Contains("new"), "Claude desktop sync bar shows differences");
+        using (var syncData = System.Text.Json.JsonDocument.Parse("{\"status\":\"in_sync\"}"))
+            ApplyDesktopSyncState(syncData.RootElement);
+        Require(!DesktopSyncBar.IsOpen, "Claude desktop sync bar closes when synchronized");
         liveLoaded = true;
         ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "api", ClaudeSummary = "网关运行中", ClaudeRunning = true, ClaudeCanControl = true });
         Require(GatewayStatus.Text == "网关运行中" && StatusHint.Text == "API接入" && RestartButton.IsEnabled, "Claude API online card");
@@ -247,7 +265,12 @@ public sealed partial class ClaudeSettingsView : UserControl
     {
         if (sender is FrameworkElement { Tag: PreviewModel model })
         {
-            if (!App.IsPreview) { await TestLiveProviderAsync(model); return; }
+            if (!App.IsPreview) {
+                var confirm = Dialog("测试连接", "测试将向目标提供商发送一条极短真实推理请求，可能产生极少量接口费用，是否继续？", "取消");
+                confirm.PrimaryButtonText = "开始测试";
+                if (await confirm.ShowAsync() == ContentDialogResult.Primary) await TestLiveProviderAsync(model);
+                return;
+            }
             await Dialog("提供商测试 · 预览",
                 $"{model.Provider} 的连接测试结果将在此处显示。\n\n当前仅验证界面，不发起 API 请求，不消耗模型额度。").ShowAsync();
         }

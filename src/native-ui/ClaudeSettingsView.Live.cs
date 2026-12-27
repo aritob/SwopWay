@@ -24,6 +24,9 @@ public sealed partial class ClaudeSettingsView
     private string claudeMode = "api";
     private string claudeModeReason = "";
     private bool modeSwitchBusy;
+    private string desktopSyncPreview = "";
+    private bool desktopSyncNeeded;
+    private string desktopSyncReason = "";
 
     public Action<UiMessage>? StatusUpdated;
 
@@ -57,6 +60,7 @@ public sealed partial class ClaudeSettingsView
         AddModelButton.IsEnabled = liveLoaded && liveInitialized && !liveBusy;
         MasterKeyMenuItem.Text = liveInitialized ? "修改主口令" : "初始化主口令";
         MasterKeyMenuItem.IsEnabled = liveLoaded && !liveBusy;
+        SyncDesktopMenuItem.IsEnabled = !liveBusy && !modeSwitchBusy;
         ModelList.IsEnabled = liveLoaded && liveInitialized && !liveBusy;
         RefreshButton.IsEnabled = !liveBusy;
         LogsButton.IsEnabled = !liveBusy;
@@ -73,6 +77,7 @@ public sealed partial class ClaudeSettingsView
 
     private void ApplyMutationOutcome(BridgeReply reply, string baseSuccess, string? aliasSuffix = null)
     {
+        _ = RefreshDesktopSyncAsync();
         if (reply.StatusUpdate is not null)
         {
             ApplyHealthResult(reply.StatusUpdate);
@@ -96,6 +101,7 @@ public sealed partial class ClaudeSettingsView
         try
         {
             await LoadLiveModelsAsync();
+            await RefreshDesktopSyncAsync();
             await CheckLiveHealthAsync();
         }
         finally { SetLiveBusy(false); }
@@ -299,6 +305,7 @@ public sealed partial class ClaudeSettingsView
             }
             Notify(string.IsNullOrEmpty(result.Message) ? (result.Ok ? "模式切换完成。" : "模式切换失败。") : result.Message,
                 result.Ok ? InfoBarSeverity.Informational : InfoBarSeverity.Error);
+            await RefreshDesktopSyncAsync();
         }
         catch (Exception exception) { Notify(exception.Message, InfoBarSeverity.Error); }
         finally { modeSwitchBusy = false; UpdateLiveAvailability(); }
@@ -319,6 +326,7 @@ public sealed partial class ClaudeSettingsView
         try
         {
             bool ok = await LoadLiveModelsAsync();
+            await RefreshDesktopSyncAsync();
             await CheckLiveHealthAsync();
             if (ok && !liveClosed)
                 Notify("已刷新模型配置与网关状态。");
@@ -345,8 +353,10 @@ public sealed partial class ClaudeSettingsView
                 api_key = input.Key
             }, mutation: true);
             lastSaveReply = reply;
-            if (reply.Ok || reply.Error?.ConfigWritten == true)
+            if (reply.Ok || reply.Error?.ConfigWritten == true) {
                 await LoadLiveModelsAsync();
+                await RefreshDesktopSyncAsync();
+            }
             return reply;
         }
         finally { SetLiveBusy(false); }
@@ -380,6 +390,49 @@ public sealed partial class ClaudeSettingsView
         if (!liveClosed)
             App.OpenClaudeLog();
         return Task.CompletedTask;
+    }
+
+    private async Task RefreshDesktopSyncAsync()
+    {
+        if (liveClient is null || liveClosed) return;
+        try {
+            var reply = await liveClient.CallAsync("get_desktop_sync", new { }, cancellation: liveLifetime.Token);
+            if (liveClosed) return;
+            if (!reply.Ok) { desktopSyncNeeded = false; desktopSyncReason = reply.Message; DesktopSyncBar.IsOpen = false; return; }
+            ApplyDesktopSyncState(reply.Data);
+        } catch { desktopSyncNeeded = false; desktopSyncReason = "无法读取桌面同步状态。"; if (!liveClosed) DesktopSyncBar.IsOpen = false; }
+    }
+
+    private void ApplyDesktopSyncState(JsonElement data)
+    {
+            bool outOfSync = data.TryGetProperty("status", out var status) && status.GetString() == "out_of_sync";
+            desktopSyncNeeded = outOfSync;
+            desktopSyncReason = data.TryGetProperty("reason", out var reason) ? reason.GetString() ?? "" : "";
+            DesktopSyncBar.IsOpen = outOfSync;
+            DesktopSyncBar.Message = outOfSync && data.TryGetProperty("summary", out var summary) ? summary.GetString() ?? "" : "";
+            desktopSyncPreview = DesktopSyncBar.Message;
+            if (outOfSync && data.TryGetProperty("models_added", out var added) && added.GetArrayLength() > 0)
+                desktopSyncPreview += "\n新增：" + string.Join("、", added.EnumerateArray().Select(x => x.GetString()));
+            if (outOfSync && data.TryGetProperty("models_removed", out var removed) && removed.GetArrayLength() > 0)
+                desktopSyncPreview += "\n移除：" + string.Join("、", removed.EnumerateArray().Select(x => x.GetString()));
+    }
+
+    private async void OnSyncDesktop(object sender, RoutedEventArgs e)
+    {
+        if (liveBusy || modeSwitchBusy) return;
+        await RefreshDesktopSyncAsync();
+        if (!desktopSyncNeeded) { Notify(string.IsNullOrEmpty(desktopSyncReason) ? "Claude 桌面应用配置已是最新，无需同步。" : desktopSyncReason); return; }
+        var confirm = Dialog("同步到 Claude 桌面应用", desktopSyncPreview + "\n\n将自动备份原条目并保留自定义字段；若 Claude 桌面应用正在运行将自动优雅重启。", "取消");
+        confirm.PrimaryButtonText = "确认同步";
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        SetLiveBusy(true, committing: true);
+        try {
+            var result = await App.SyncClaudeDesktopAsync();
+            Notify(result.Message, result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+            await RefreshDesktopSyncAsync();
+            await CheckLiveHealthAsync();
+        } catch (Exception exception) { Notify(exception.Message, InfoBarSeverity.Error); }
+        finally { SetLiveBusy(false); }
     }
 
     private async Task TestLiveProviderAsync(PreviewModel model)
@@ -458,6 +511,7 @@ public sealed partial class ClaudeSettingsView
                 try
                 {
                     await LoadLiveModelsAsync();
+                    await RefreshDesktopSyncAsync();
                     if (!liveClosed)
                     {
                         if (initializing)

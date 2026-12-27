@@ -58,8 +58,9 @@ Invoke-Step 'PowerShell encoding and syntax' {
 }
 Invoke-Step 'Codex credential policy' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Verify-CredentialPolicy.ps1 }
 Invoke-Step 'Claude Python tests' { & $Python -B -m unittest discover -s tests\python\claude }
+Invoke-Step 'Claude standalone test isolation' { & $Python -B tests\Verify-ClaudeTestIsolation.py }
 Invoke-Step 'Codex Python tests' { & $Python -B -m unittest discover -s tests\python\codex }
-Invoke-Step 'Host regression T01-T38' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-CodexTests.ps1 }
+Invoke-Step 'Host regression T01-T39' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-CodexTests.ps1 }
 Invoke-Step 'Desktop reload self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-DesktopProviderReload.ps1 -Mode SelfTest }
 Invoke-Step 'Gateway hot-switch self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-LiteGatewayHotSwitch.ps1 -Mode SelfTest }
 Invoke-Step 'Claude controller safety and proxy' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Verify-ClaudeController.ps1 }

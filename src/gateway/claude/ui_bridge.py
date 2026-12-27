@@ -28,7 +28,7 @@ from .config_store import (
     upsert_model,
 )
 from .secrets import ProviderBindingError, SecretError, validate_master_key
-from .desktop_mode import DesktopModeError, inspect_desktop_mode, switch_desktop_mode
+from .desktop_mode import DesktopModeError, inspect_desktop_mode, switch_desktop_mode, inspect_desktop_sync, sync_desktop_entry
 CONFIG = os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")
 LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "logs" / "thin-gateway.log"
 
@@ -171,8 +171,9 @@ class SettingsActions:
         key = store.key(alias)
         self.remember_private(key)
         started = time.perf_counter()
-        with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-            response = client.post(
+        try:
+            with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False) as client:
+                response = client.post(
                 f"{provider.api_base}/v1/messages",
                 headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
                 json={
@@ -180,13 +181,28 @@ class SettingsActions:
                     "max_tokens": 32,
                     "messages": [{"role": "user", "content": "Reply with exactly OK."}],
                 },
-            )
+                )
+        except httpx.TimeoutException:
+            return {"success": False, "message": f"{alias}：连接或响应超时"}
+        except httpx.ConnectError:
+            return {"success": False, "message": f"{alias}：地址不可达或连接失败"}
+        except httpx.HTTPError:
+            return {"success": False, "message": f"{alias}：连接失败"}
         elapsed = time.perf_counter() - started
         if response.is_success:
             return {"success": True, "message": f"{alias}：连接正常，用时 {elapsed:.2f} 秒"}
         # Redact before truncation so a boundary cannot expose part of a key.
-        detail = self.redact(response.text)[:300]
-        return {"success": False, "message": f"{alias}：HTTP {response.status_code}，{detail}"}
+        detail = response.text
+        if any(character in detail for character in key):
+            detail = "[已隐藏]"
+        detail = self.redact(detail)[:300]
+        code = response.status_code
+        reason = ("上游返回重定向（HTTP 3xx），已拒绝跟随" if 300 <= code < 400 else
+                  "鉴权失败（HTTP 401/403），请检查 API Key 或权限" if code in (401, 403) else
+                  "接口地址或模型不可用（HTTP 404）" if code == 404 else
+                  "请求触发限流（HTTP 429），请稍后重试" if code == 429 else
+                  "上游服务异常（HTTP 5xx）" if 500 <= code < 600 else f"HTTP {code}")
+        return {"success": False, "message": f"{alias}：{reason}，{detail}"}
 
     def open_log(self, _args: dict[str, Any]) -> dict[str, Any]:
         LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -208,6 +224,18 @@ class SettingsActions:
             # Never pass through filesystem errors containing configuration data.
             raise ActionError("mode_switch_failed", "模式切换失败，请检查 Claude 桌面版配置及权限。") from exc
 
+    def get_desktop_sync(self, args: dict[str, Any]) -> dict[str, Any]:
+        return inspect_desktop_sync(self.config_path, library_dir=Path(args["library_dir"]) if "library_dir" in args else None)
+
+    def sync_desktop_entry(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return sync_desktop_entry(self.config_path, library_dir=Path(args["library_dir"]) if "library_dir" in args else None,
+                                      backup_dir=Path(args["backup_dir"]) if "backup_dir" in args else None)
+        except DesktopModeError as exc:
+            raise ActionError("desktop_sync_failed", self.redact(str(exc))) from exc
+        except Exception as exc:
+            raise ActionError("desktop_sync_failed", "同步失败，请检查桌面配置和权限。") from exc
+
     def dispatch(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
         contracts = {
             "confirm": (self.confirm, {"version"}, set()),
@@ -225,6 +253,8 @@ class SettingsActions:
             "open_log": (self.open_log, set(), set()),
             "get_mode": (self.get_mode, set(), {"library_dir"}),
             "switch_mode": (self.switch_mode, {"target_mode"}, {"library_dir"}),
+            "get_desktop_sync": (self.get_desktop_sync, set(), {"library_dir"}),
+            "sync_desktop_entry": (self.sync_desktop_entry, set(), {"library_dir", "backup_dir"}),
         }
         if action not in contracts:
             raise ActionError("unsupported_action", "不支持的界面操作。")

@@ -782,7 +782,7 @@ function Handle-ClaudeSettingsRequest($msg) {
     $payload = [string]$msg.payload
     $requestId = 0
     [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
-    $allowed = @('list', 'save_model', 'delete_model', 'move_model', 'confirm', 'set_master', 'init_store', 'test_provider')
+    $allowed = @('list', 'save_model', 'delete_model', 'move_model', 'confirm', 'set_master', 'init_store', 'test_provider', 'get_desktop_sync')
     if ($action -notin $allowed) {
         Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '不支持的 Claude Code 配置操作。' }
         return
@@ -807,6 +807,58 @@ function Handle-ClaudeSettingsRequest($msg) {
     if (-not (Start-ClaudeSettings $action $payload $requestId)) {
         Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '无法启动 Claude Code 配置操作。' }
     }
+}
+
+function Invoke-ClaudeDesktopSync {
+    $args = @{}
+    if ($script:claudeConfigLibraryDir) { $args.library_dir = [string]$script:claudeConfigLibraryDir }
+    $request = @{ protocol = 1; action = 'get_desktop_sync'; args = $args } | ConvertTo-Json -Compress
+    $probe = Invoke-ClaudeBridge $request $false
+    if (-not $probe.Ok -or -not $probe.BridgeOk) { return @{ Ok = $false; Error = '无法检查桌面配置同步状态。'; Payload = [string]$probe.RawJson } }
+    $state = ($probe.RawJson | ConvertFrom-Json).data
+    if ($state.status -eq 'in_sync') { return @{ Ok = $true; Message = 'Claude 桌面应用配置已是最新，无需同步。'; Payload = [string]$probe.RawJson } }
+    if (-not $state.can_sync -or $state.status -ne 'out_of_sync') { return @{ Ok = $false; Error = [string]$state.reason; Payload = [string]$probe.RawJson } }
+    $app = Get-ClaudeDesktopAppInfo
+    $snapshot = Get-ClaudeDesktopProcessSnapshot $app
+    if (-not $snapshot.Ok) { return @{ Ok = $false; Error = '无法核验 Claude 桌面应用进程身份，已取消同步。' } }
+    $running = @($snapshot.Items).Count -gt 0
+    if ($running) {
+        $stop = Stop-ClaudeDesktopGracefully $app $snapshot.Items
+        if (-not $stop.Ok) { return @{ Ok = $false; Error = [string]$stop.Error } }
+    }
+    $failure = ''; $bridge = $null
+    try {
+        $request = @{ protocol = 1; action = 'sync_desktop_entry'; args = $args } | ConvertTo-Json -Compress
+        $bridge = Invoke-ClaudeBridge $request $true
+        if (-not $bridge.Ok -or -not $bridge.BridgeOk) {
+            try { $failure = [string](($bridge.RawJson | ConvertFrom-Json).error.message) } catch { }
+            if (-not $failure) { $failure = '同步 Claude 桌面应用配置失败。' }
+        }
+    } catch { $failure = '同步 Claude 桌面应用配置失败。' }
+    finally {
+        if ($running) {
+            $restart = Start-ClaudeDesktop $app
+            if (-not $restart.Ok) { $failure = (($failure + ' ' + [string]$restart.Error).Trim()) }
+        }
+    }
+    $latest = Invoke-ClaudeBridge (@{ protocol = 1; action = 'get_desktop_sync'; args = $args } | ConvertTo-Json -Compress) $false
+    return @{ Ok = (-not $failure); Error = $failure; Message = 'Claude 桌面应用配置同步完成。'; Payload = [string]$latest.RawJson }
+}
+
+function Handle-ClaudeDesktopSyncRequest($msg) {
+    $requestId = 0; [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
+    if ($script:claudeJob -or $script:exitPending) {
+        $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = $requestId; ok = $false; message = 'Claude Code 操作进行中，请稍候。' }; return
+    }
+    $worker = @'
+param($box)
+try { Initialize-WorkerTestHooks; $box.Result = Invoke-ClaudeDesktopSync } catch { $box.Error = '同步失败，请检查配置。' } finally { $box.Done = $true }
+'@
+    try {
+        $job = New-WorkerJob $worker @()
+        $job.Action = 'syncDesktop'; $job.RequestId = $requestId; $job.Reply = $true
+        $script:claudeJob = $job
+    } catch { $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = $requestId; ok = $false; message = '无法启动同步操作。' } }
 }
 
 function Start-ClaudeSettings([string]$action, [string]$payload, [int]$requestId) {
@@ -940,7 +992,11 @@ function Complete-ClaudeControl {
     $script:claudeJob = $null
     try { $null = $job.PS.EndInvoke($job.Handle) } catch { $job.Box.Error = $_.Exception.Message }
     $result = $job.Box.Result
-    if ([string]$job.Action -eq 'settings') {
+    if ([string]$job.Action -eq 'syncDesktop') {
+        if (-not $result) { $result = @{ Ok = $false; Error = '同步失败，请检查配置。' } }
+        $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = [int]$job.RequestId; ok = [bool]$result.Ok;
+            message = $(if ($result.Ok) { [string]$result.Message } else { [string]$result.Error }); payload = [string]$result.Payload }
+    } elseif ([string]$job.Action -eq 'settings') {
         if (-not $result) {
             $result = @{ Ok = $false; Error = 'Claude Code 配置操作失败。'; Payload = ''; Reloaded = $false; NeedsRestart = $false; ReloadMessage = ''; Status = ''; Summary = ''; Port = 0; Running = $false; CanControl = $false }
         }
