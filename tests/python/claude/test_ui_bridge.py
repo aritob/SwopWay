@@ -21,7 +21,7 @@ class UiBridgeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.path = self.root / "config.thin.yaml"
         self.secrets = self.root / "fixture.dpapi"
         self.payload = {
@@ -356,7 +356,7 @@ class FirstRunInitializationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.local_app_data = self.root / "localappdata"
         self.cfg_path = self.root / "config" / "config.thin.yaml"
         self.default_store = self.local_app_data / "LiteGateway" / "secrets.dpapi"

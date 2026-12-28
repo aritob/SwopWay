@@ -72,7 +72,7 @@ class GatewayTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.path = Path(temp.name) / "config.yaml"
+        self.path = Path(temp.name).resolve() / "config.yaml"
         self.store = self.path.with_suffix(".dpapi")
         self.journal = self.path.with_suffix(".dpapi.pending")
         self.names = ["claude-a", "claude-b", "claude-c"]

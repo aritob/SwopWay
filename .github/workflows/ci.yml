@@ -7,6 +7,9 @@ on:
 jobs:
   checks:
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,7 +44,11 @@ jobs:
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'src'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'lite-gateway-ci-local'
           $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'lite-gateway-ci-codex'
-          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA,$env:CODEX_HOME,build | Out-Null
+          $tempDir = Join-Path $env:GITHUB_WORKSPACE 'build\ci-temp'
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA,$env:CODEX_HOME,$tempDir | Out-Null
+          $env:TEMP = python -c "import os,sys; print(os.path.realpath(sys.argv[1]))" $tempDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:TMP = $env:TEMP
           python -B -m unittest discover -s tests/python/claude
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B -m unittest discover -s tests/python/codex
@@ -56,4 +63,4 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: Build WinUI
-        run: dotnet build src/native-ui/LiteGateway.NativeUi.csproj -c Release -p:NuGetAudit=false
+        run: dotnet build src/native-ui/LiteGateway.NativeUi.csproj -c Release -p:Platform=x64 -p:NuGetAudit=false
