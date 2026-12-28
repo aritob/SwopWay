@@ -1,11 +1,33 @@
 # Lite Gateway for AI Agent
 
-面向 Windows 10/11 的统一桌面托盘与 WinUI 3 设置中心，以「单壳、共底座、双引擎」方式在同一套本地应用内独立管理 **Claude Code** 与 **Codex** 两套本机回环网关（当前版本 `v2.22`）。
+面向 Windows 的统一桌面托盘与 WinUI 3 设置中心，在一个本地应用中独立管理 **Claude Code** 与 **Codex** 两套回环网关。
 
-| 引擎 | 默认监听地址 | 协议接口 | 凭据存储位置 |
-|---|---|---|---|
-| **Claude Code** | `127.0.0.1:4100` | Anthropic `/v1/messages` | `%LOCALAPPDATA%\LiteGateway\secrets.dpapi` |
-| **Codex** | `127.0.0.1:4200` | OpenAI Responses `/v1/responses` | `%CODEX_HOME%\lite-gateway\secure.json`（默认 `%USERPROFILE%\.codex`） |
+[![Latest Release](https://img.shields.io/github/v/release/aritob/lite-gateway-for-ai-agent)](https://github.com/aritob/lite-gateway-for-ai-agent/releases/latest)
+![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-blue)
+[![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Windows CI](https://github.com/aritob/lite-gateway-for-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/aritob/lite-gateway-for-ai-agent/actions/workflows/ci.yml)
+
+**v2.23 下载**：[安装包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.23/LiteGateway-Setup-v2.23-x64.exe) · [便携包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.23/LiteGateway-Portable-v2.23-win-x64.zip) · [SHA-256 校验清单](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.23/SHA256SUMS-v2.23.txt) · [全部发布版本](https://github.com/aritob/lite-gateway-for-ai-agent/releases)
+
+## 界面预览
+
+以下深色界面使用内置虚构预览数据。
+
+![主页](assets/screenshots/home.png)
+![Claude Code](assets/screenshots/claude.png)
+![Codex](assets/screenshots/codex.png)
+
+## 双引擎能力对照
+
+| 能力 | Claude Code | Codex |
+|---|---|---|
+| 默认监听地址 | `127.0.0.1:4100` | `127.0.0.1:4200` |
+| 协议 | Anthropic `/v1/messages` | OpenAI Responses `/v1/responses` |
+| 热重载 | 控制面重载不可变运行快照 | 代次热切换 |
+| 模式 | Claude账号登录 / API接入 | ChatGPT账号登录 / API接入 |
+| 连接测试 | 发送前计费确认，后台测试 | 发送前计费确认，后台测试 |
+| 凭据 | `%LOCALAPPDATA%\LiteGateway\secrets.dpapi` | `%CODEX_HOME%\lite-gateway\secure.json`（默认 `%USERPROFILE%\.codex`） |
+| 桌面配置同步 | 只读差异检测与显式同步，保护外部和策略配置 | 管理受管提供商配置，保留外部配置段 |
 
 ## 核心特性
 
@@ -26,7 +48,10 @@ LiteGateway.exe                 C# 5 极薄宿主（单实例、托盘启动与�
      ├─ tray.ps1                公共托盘壳、菜单与 UiBridge 消息路由
      ├─ claude_ctl.ps1          Claude Code 异步控制器（含自动热重载）
      ├─ codex_ctl.ps1           Codex 异步控制器（含模式切换）
+     ├─ diagnostics.ps1         脱敏诊断、手动更新与安全恢复
      └─ settings.ps1            Codex 配置事务与 DPAPI 凭据逻辑
+
+tools/Restore-OfficialDefaults.ps1  独立恢复官方默认配置
 
 runtime/ui/LiteGateway.NativeUi.exe
  └─ src/native-ui/              WinUI 3 设置窗口与原生托盘菜单（纯展示层）
@@ -46,10 +71,11 @@ runtime/gateway/lite-gateway.exe
 
 ### 下载与安装
 
-从 GitHub Releases 下载对应版本的发布包（如 `v2.22`）：
+从 [GitHub Releases](https://github.com/aritob/lite-gateway-for-ai-agent/releases) 下载对应版本的发布包（如 `v2.23`）：
 
-- **安装包（推荐）**：`LiteGateway-Setup-v2.22-x64.exe`（默认安装至用户目录，无需管理员权限）
-- **便携包**：`LiteGateway-Portable-v2.22-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
+- **安装包（推荐）**：`LiteGateway-Setup-v2.23-x64.exe`（默认安装至用户目录，无需管理员权限）
+- **便携包**：`LiteGateway-Portable-v2.23-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
+- **校验清单**：`SHA256SUMS-v2.23.txt`（用于核对下载文件的 SHA-256）
 
 ### 首次配置
 
@@ -78,6 +104,12 @@ runtime/gateway/lite-gateway.exe
 - **非托管段与官方模式保护**：Codex 严格区分托管与非托管 `[model_providers.*]` 配置段；Claude 桌面应用的企业策略或外部第三方推理配置不会被覆盖。已有本机条目原样复用，修改主口令后需在该条目中同步更新口令。
 - **事务与退出保护**：退出前会保护正在进行的配置写入并确认未保存草稿；发生异常中断时可通过 DPAPI 保护的事务备份恢复。
 
+## 常见故障与安全卸载
+
+遇到问题时，可在主页点击「故障诊断」，预览并复制脱敏报告后提交 Issue。请检查报告内容，切勿上传 `secrets.dpapi`、`secure.json`、`auth.json` 或真实配置文件。
+
+卸载或迁移前，可在主页选择「恢复官方默认」：受管配置切回官方登录并停止相应本地网关，登录态、自定义条目及外部配置保留。也可先退出托盘，再运行 `tools/Restore-OfficialDefaults.ps1`；工具会拒绝与运行中的托盘并发操作。真正的非静默卸载会提供可选恢复提示，覆盖升级不会触发该卸载钩子。
+
 ## 从源码构建与验证（开发者）
 
 ### 前置依赖
@@ -102,8 +134,9 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 ```
 
 产物输出至 `dist/`（已被 `.gitignore` 排除，不入库）：
-- `dist\LiteGateway-Setup-v2.22-x64.exe`
-- `dist\LiteGateway-Portable-v2.22-win-x64.zip`
+- `dist\LiteGateway-Setup-v2.23-x64.exe`
+- `dist\LiteGateway-Portable-v2.23-win-x64.zip`
+- `dist\SHA256SUMS-v2.23.txt`
 
 ### 运行全量测试
 
@@ -111,7 +144,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\Run-AllTests.ps1 -Python <python.exe>
 ```
 
-测试全部在临时目录、虚构凭据和非生产回环端口下运行，涵盖 PowerShell 编码与语法、Codex 凭据策略、Claude / Codex Python 单元测试、宿主回归（`T01–T38`）、桌面重载与热切换自测、Claude 控制器安全与代理绕过、WinUI 3 三档自测、`Verify-NativeUi.py` 协议握手与 `Verify-Packaged.py` 打包版双进程集成。
+测试使用临时目录、虚构凭据和非生产回环端口，涵盖 PowerShell 编码与语法、Codex 凭据策略、Claude / Codex Python 单元测试、隔离哨兵、宿主回归（`T01–T40`）、独立恢复、桌面生命周期、桌面重载与热切换自测、Claude 控制器安全与代理绕过、WinUI 3 三档自测、`Verify-NativeUi.py` 协议握手与 `Verify-Packaged.py` 打包版双进程集成。
 
 只读检查 Claude Code 配置示例命令（切勿将真实密钥或主口令放入命令行）：
 
