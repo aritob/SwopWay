@@ -38,6 +38,8 @@ Invoke-Step 'PowerShell encoding and syntax' {
     $files = @(Get-ChildItem (Join-Path $root 'src\tray') -Filter '*.ps1' -File) +
              @(Get-ChildItem (Join-Path $root 'scripts') -Filter '*.ps1' -File) +
              @(Get-Item (Join-Path $root 'build.ps1')) +
+             @(Get-Item (Join-Path $root 'tools\Build-Installer.ps1')) +
+             @(Get-Item (Join-Path $root 'tools\Restore-OfficialDefaults.ps1')) +
              @(Get-ChildItem (Join-Path $root 'tests') -Filter '*.ps1' -File)
     $utf8 = New-Object Text.UTF8Encoding($false, $true)
     foreach ($file in $files) {
@@ -60,7 +62,7 @@ Invoke-Step 'Codex credential policy' { & powershell.exe -NoProfile -ExecutionPo
 Invoke-Step 'Claude Python tests' { & $Python -B -m unittest discover -s tests\python\claude }
 Invoke-Step 'Claude standalone test isolation' { & $Python -B tests\Verify-ClaudeTestIsolation.py }
 Invoke-Step 'Codex Python tests' { & $Python -B -m unittest discover -s tests\python\codex }
-Invoke-Step 'Host regression T01-T39' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-CodexTests.ps1 }
+Invoke-Step 'Host regression T01-T40' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-CodexTests.ps1 }
 Invoke-Step 'Desktop reload self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-DesktopProviderReload.ps1 -Mode SelfTest }
 Invoke-Step 'Gateway hot-switch self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-LiteGatewayHotSwitch.ps1 -Mode SelfTest }
 Invoke-Step 'Claude controller safety and proxy' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Verify-ClaudeController.ps1 }

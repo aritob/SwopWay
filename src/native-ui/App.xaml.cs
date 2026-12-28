@@ -21,6 +21,8 @@ public partial class App : Application
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> claudeSyncPending = [];
     private int codexTestRequestId;
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> codexTestPending = [];
+    private int maintenanceRequestId;
+    private readonly Dictionary<int, TaskCompletionSource<UiMessage>> maintenancePending = [];
     private int codexStatusRequestId;
     private readonly Dictionary<int, TaskCompletionSource<UiMessage>> codexStatusPending = [];
     private int codexManageRequestId;
@@ -155,6 +157,11 @@ public partial class App : Application
             case "codexTestProviderResult":
                 if (codexTestPending.Remove(message.RequestId, out var testCompletion)) testCompletion.TrySetResult(message);
                 break;
+            case "diagnosticsResult":
+            case "updateCheckResult":
+            case "restoreOfficialResult":
+                if (maintenancePending.Remove(message.RequestId, out var maintenanceCompletion)) maintenanceCompletion.TrySetResult(message);
+                break;
             case "claudeStatusPush":
                 settings?.OnClaudeStatusPush(message);
                 break;
@@ -190,6 +197,26 @@ public partial class App : Application
     {
         if (instance?.settings is { } s) _ = s.RequestCloseAsync();
     }
+
+    private static async Task<UiMessage> MaintenanceAsync(string action)
+    {
+        App app = instance ?? throw new InvalidOperationException("应用未初始化。");
+        if (IsPreview) return new UiMessage { Ok = true, Text = "预览诊断信息", Message = "操作完成（预览）。", CurrentVersion = "2.22", LatestVersion = "2.22" };
+        if (app.bridge is null) return new UiMessage { Ok = false, Message = "托盘未连接。" };
+        int id = ++app.maintenanceRequestId;
+        var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.maintenancePending[id] = completion;
+        app.bridge.Send(new UiMessage { Type = action, RequestId = id });
+        try {
+            if (action == "restoreOfficial") return await completion.Task;
+            return await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(75))) == completion.Task ? await completion.Task : new UiMessage { Ok = false, Message = "操作超时，请重试。" };
+        } finally { app.maintenancePending.Remove(id); }
+    }
+
+    public static Task<UiMessage> CollectDiagnosticsAsync() => MaintenanceAsync("collectDiagnostics");
+    public static Task<UiMessage> CheckUpdateAsync() => MaintenanceAsync("checkUpdate");
+    public static Task<UiMessage> RestoreOfficialAsync() => MaintenanceAsync("restoreOfficial");
+    public static void OpenReleaseUrl(string url) { if (!IsPreview) instance?.bridge?.Send(new UiMessage { Type = "openUrl", Url = url }); }
 
     public static async Task<UiMessage> SyncClaudeDesktopAsync()
     {

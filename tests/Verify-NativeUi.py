@@ -174,6 +174,13 @@ def run():
             send(type="codexTestProviderResult", requestId=test["requestId"], ok=True, message="fixture")
             event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexTestProviderResult")
             assert event.get("ok") is True
+            for action, result_type in [("collectDiagnostics", "diagnosticsResult"), ("checkUpdate", "updateCheckResult"),
+                                        ("restoreOfficial", "restoreOfficialResult")]:
+                send(type="uiTestCommand", text=action)
+                request = wait_for(action)
+                send(type=result_type, requestId=request["requestId"], ok=True, message="fixture", text="safe fixture")
+                event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == action + "Result")
+                assert event.get("ok") is True
             send(type="claudeStatusPush", ok=True, claudeMode="official", claudeSummary="账号登录，网关仍在运行",
                  claudePort=4100, claudeRunning=True, claudeCanControl=True)
             push_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeStatusPush")

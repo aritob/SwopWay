@@ -75,6 +75,12 @@ public sealed class UiMessage
     public string ModelName { get; set; } = "";
     public string Label { get; set; } = "";
     public string Text { get; set; } = "";
+    public string Url { get; set; } = "";
+    public bool HasUpdate { get; set; }
+    public string CurrentVersion { get; set; } = "";
+    public string LatestVersion { get; set; } = "";
+    public string ReleaseUrl { get; set; } = "";
+    public string Notes { get; set; } = "";
     public string Message { get; set; } = "";
     public bool Ok { get; set; }
     public string SessionId { get; set; } = "";

@@ -1,0 +1,59 @@
+name: Windows checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements/gateway.txt
+      - name: Check PowerShell encoding and syntax
+        shell: powershell
+        run: |
+          $files = @(Get-ChildItem src/tray,tools,scripts -Filter *.ps1 -File) + @(Get-Item build.ps1) + @(Get-ChildItem tests -Filter *.ps1 -File)
+          foreach ($file in $files) {
+            $bytes = [IO.File]::ReadAllBytes($file.FullName)
+            if ($file.DirectoryName -ieq (Join-Path $env:GITHUB_WORKSPACE 'tests') -or $file.Name -eq 'Sync-Shortcuts.ps1') {
+              foreach ($byte in $bytes) { if ($byte -gt 127) { throw "Non-ASCII test: $($file.Name)" } }
+            } elseif ($bytes.Length -lt 3 -or $bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) { throw "Missing UTF-8 BOM: $($file.Name)" }
+            $tokens = $null; $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw "Parse error: $($file.Name) $($errors[0])" }
+          }
+      - name: Credential policy
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/Verify-CredentialPolicy.ps1
+      - name: Python and isolation tests
+        shell: powershell
+        run: |
+          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'src'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'lite-gateway-ci-local'
+          $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'lite-gateway-ci-codex'
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA,$env:CODEX_HOME,build | Out-Null
+          python -B -m unittest discover -s tests/python/claude
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests/python/codex
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tests/Verify-ClaudeTestIsolation.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Isolated host regression subset (no desktop T19)
+        shell: powershell
+        run: |
+          foreach ($case in @('T01','T02','T03')) {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/Run-CodexTests.ps1 -Only $case
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build WinUI
+        run: dotnet build src/native-ui/LiteGateway.NativeUi.csproj -c Release -p:NuGetAudit=false

@@ -782,6 +782,7 @@ function Handle-ClaudeSettingsRequest($msg) {
     $payload = [string]$msg.payload
     $requestId = 0
     [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
+    if ($script:maintenanceRestoreBusy) { Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '恢复操作进行中，请稍候。' }; return }
     $allowed = @('list', 'save_model', 'delete_model', 'move_model', 'confirm', 'set_master', 'init_store', 'test_provider', 'get_desktop_sync')
     if ($action -notin $allowed) {
         Send-ClaudeSettingsResult $requestId @{ Ok = $false; Error = '不支持的 Claude Code 配置操作。' }
@@ -847,7 +848,7 @@ function Invoke-ClaudeDesktopSync {
 
 function Handle-ClaudeDesktopSyncRequest($msg) {
     $requestId = 0; [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
-    if ($script:claudeJob -or $script:exitPending) {
+    if ($script:claudeJob -or $script:exitPending -or $script:maintenanceRestoreBusy) {
         $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = $requestId; ok = $false; message = 'Claude Code 操作进行中，请稍候。' }; return
     }
     $worker = @'
@@ -862,7 +863,7 @@ try { Initialize-WorkerTestHooks; $box.Result = Invoke-ClaudeDesktopSync } catch
 }
 
 function Start-ClaudeSettings([string]$action, [string]$payload, [int]$requestId) {
-    if ($script:claudeJob -or $script:exitPending) { return $false }
+    if ($script:claudeJob -or $script:exitPending -or $script:maintenanceRestoreBusy) { return $false }
     $isMutation = $action -in @('save_model', 'delete_model', 'move_model', 'confirm', 'set_master', 'init_store')
     $shouldReload = $action -in @('save_model', 'delete_model', 'move_model', 'confirm', 'set_master')
     $worker = @'
@@ -934,7 +935,7 @@ try {
 }
 
 function Start-ClaudeControl([string]$action, [int]$requestId = 0, [bool]$reply = $false, [string]$targetMode = '') {
-    if ($action -notin @('start', 'restart', 'reload', 'stop', 'status', 'switchMode') -or $script:claudeJob -or $script:exitPending) { return $false }
+    if ($action -notin @('start', 'restart', 'reload', 'stop', 'status', 'switchMode') -or $script:claudeJob -or $script:exitPending -or $script:maintenanceRestoreBusy) { return $false }
     $worker = @'
 param($box, $action, $targetMode)
 $ErrorActionPreference = 'Stop'
@@ -1048,6 +1049,11 @@ function Complete-ClaudeControl {
             try { Build-Menu } catch { }
         }
         if ($job.Action -eq 'stop' -and $result.Ok -and $result.Mode -eq 'official') {
+            Send-ClaudeStatusPush $result
+            try { Build-Menu } catch { }
+        }
+        if ($job.Action -eq 'status' -and $script:maintenancePushClaudeAfterStatus) {
+            $script:maintenancePushClaudeAfterStatus = $false
             Send-ClaudeStatusPush $result
             try { Build-Menu } catch { }
         }

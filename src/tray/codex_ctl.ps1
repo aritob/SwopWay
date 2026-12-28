@@ -1,4 +1,21 @@
 ﻿$script:codexJob = $null
+function Protect-SecretText([string]$Text, [string]$Secret) {
+    if ($null -eq $Text) { return '' }
+    $result = [regex]::Replace($Text, '(?i)Bearer\s+\S+', 'Bearer [REDACTED]')
+    if ([string]::IsNullOrEmpty($Secret)) { return $result }
+    if ($Secret.Length -lt 6) {
+        if ($result.Contains($Secret)) { return '[REDACTED]' }
+        return $result
+    }
+    $encoded = [Uri]::EscapeDataString($Secret)
+    $result = $result.Replace($Secret, '[REDACTED]')
+    if ($encoded -ne $Secret) { $result = [regex]::Replace($result, [regex]::Escape($encoded), '[REDACTED]', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
+    for ($i = 0; $i -le $Secret.Length - 6; $i++) {
+        $result = $result.Replace($Secret.Substring($i, 6), '[REDACTED]')
+    }
+    return $result
+}
+
 function Invoke-CodexProviderTest([string]$ProviderId, [string]$ModelName = '') {
     if ($script:test -and $script:testHooks -and $script:testHooks.CodexTestProvider) { return (& $script:testHooks.CodexTestProvider $ProviderId $ModelName) }
     $provider = @(Get-ManagedProviders | Where-Object { [string]$_.Provider -ceq $ProviderId -and -not $_.Builtin }) | Select-Object -First 1
@@ -30,10 +47,7 @@ function Invoke-CodexProviderTest([string]$ProviderId, [string]$ModelName = '') 
         if ($code -ge 200 -and $code -lt 300) { return @{ Ok = $true; Message = ([string]$provider.Label + '（' + $ModelName + '）：连接正常，用时 ' + $watch.Elapsed.TotalSeconds.ToString('F2') + ' 秒') } }
         $reader = New-Object IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
         try {
-            $detail = $reader.ReadToEnd()
-            foreach ($character in $key.ToCharArray()) {
-                if ($detail.Contains([string]$character)) { $detail = '[REDACTED]'; break }
-            }
+            $detail = Protect-SecretText ($reader.ReadToEnd()) $key
             if ($detail.Length -gt 300) { $detail = $detail.Substring(0, 300) }
         } finally { $reader.Dispose() }
         $reason = if ($code -ge 300 -and $code -lt 400) { '上游返回重定向（HTTP 3xx），已拒绝跟随' } elseif ($code -in @(401,403)) { '鉴权失败（HTTP 401/403），请检查 API Key 或权限' } elseif ($code -eq 404) { '接口地址或模型不可用（HTTP 404）' } elseif ($code -eq 429) { '请求触发限流（HTTP 429），请稍后重试' } elseif ($code -ge 500) { '上游服务异常（HTTP 5xx）' } else { 'HTTP ' + $code }

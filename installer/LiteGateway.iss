@@ -56,3 +56,22 @@ Name: "{userstartup}\Lite Gateway for AI Agent"; Filename: "{app}\LiteGateway.ex
 
 [Run]
 Filename: "{app}\LiteGateway.exe"; Description: "启动 Lite Gateway for AI Agent"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+  Params: String;
+begin
+  if (CurUninstallStep <> usUninstall) or UninstallSilent then
+    exit;
+  if MsgBox('是否同时将仍指向本机网关的 Claude Code 与 Codex 配置恢复为官方默认（保留登录态与原有自定义条目）？请先退出 Lite Gateway 托盘，再选择是。',
+            mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    exit;
+  Params := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' +
+    ExpandConstant('{app}\tools\Restore-OfficialDefaults.ps1') + '" -InstallRoot "' + ExpandConstant('{app}') + '" -Silent';
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    MsgBox('恢复程序未能启动，请手动核对配置。', mbError, MB_OK)
+  else if ResultCode <> 0 then
+    MsgBox('配置恢复未完成。请先退出托盘，再手动运行恢复工具并核对配置。', mbError, MB_OK);
+end;

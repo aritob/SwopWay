@@ -71,13 +71,15 @@ New-Item -ItemType Directory -Force -Path $stageDir, $distDir | Out-Null
 try {
     # Whitelist-only staging
     Copy-FileStrict (Join-Path $root 'LiteGateway.exe') (Join-Path $stageDir 'LiteGateway.exe')
+    Copy-FileStrict (Join-Path $root 'VERSION') (Join-Path $stageDir 'VERSION')
     Copy-DirFiltered (Join-Path $root 'runtime\ui') (Join-Path $stageDir 'runtime\ui')
     Copy-DirFiltered (Join-Path $root 'runtime\gateway') (Join-Path $stageDir 'runtime\gateway')
 
-    foreach ($name in @('tray.ps1', 'settings.ps1', 'claude_ctl.ps1', 'codex_ctl.ps1', 'model-template.json', 'app.ico')) {
+    foreach ($name in @('tray.ps1', 'settings.ps1', 'claude_ctl.ps1', 'codex_ctl.ps1', 'diagnostics.ps1', 'model-template.json', 'app.ico')) {
         Copy-FileStrict (Join-Path $root ('src\tray\' + $name)) (Join-Path $stageDir ('src\tray\' + $name))
     }
     Copy-FileStrict (Join-Path $root 'tools\Sync-Shortcuts.ps1') (Join-Path $stageDir 'tools\Sync-Shortcuts.ps1')
+    Copy-FileStrict (Join-Path $root 'tools\Restore-OfficialDefaults.ps1') (Join-Path $stageDir 'tools\Restore-OfficialDefaults.ps1')
     Copy-FileStrict (Join-Path $root 'config\config.thin.example.yaml') (Join-Path $stageDir 'config\config.thin.example.yaml')
 
     # Verify required WinUI runtime assets
@@ -163,11 +165,16 @@ try {
     }
     [void]$outputs.Add($setupPath)
 
+    $checksumLines = New-Object System.Collections.ArrayList
     foreach ($artifact in $outputs) {
         $f = Get-Item -LiteralPath $artifact
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifact).Hash
+        [void]$checksumLines.Add($hash + '  ' + $f.Name)
         Write-Host ("{0}  {1} bytes  SHA256 {2}" -f $f.FullName, $f.Length, $hash)
     }
+    $checksumPath = Join-Path $distDir ("SHA256SUMS-v" + $Version + ".txt")
+    [IO.File]::WriteAllText($checksumPath, (($checksumLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+    Write-Host ('SHA-256 checksums: ' + $checksumPath)
 } finally {
     if (Test-Path -LiteralPath $stageDir) {
         Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue

@@ -21,6 +21,9 @@ public sealed partial class HomeView : UserControl
     private bool codexGatewayOnline;
     private string codexGatewayReason = "";
     private string lastTheme = "system";
+    private bool restorePending;
+    internal bool IsCommitPending => restorePending;
+    internal void ShowCommitWarning() => ShowFeedback("正在恢复官方配置，请稍后关闭。", InfoBarSeverity.Warning);
 
     public event Action<UiMessage>? ClaudeStatusChanged;
     public event Action<UiMessage>? CodexStatusChanged;
@@ -394,6 +397,53 @@ public sealed partial class HomeView : UserControl
 
     private void OnCodexConfig(object sender, RoutedEventArgs e) => navigate("codex");
 
+    private async void OnDiagnostics(object sender, RoutedEventArgs e)
+    {
+        DiagnosticsButton.IsEnabled = false;
+        try {
+            UiMessage result = await App.CollectDiagnosticsAsync();
+            if (!result.Ok) { ShowFeedback(result.Message, InfoBarSeverity.Error); return; }
+            var box = new TextBox { Text = result.Text, IsReadOnly = true, AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), MaxHeight = 400 };
+            var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "故障诊断", Content = box,
+                PrimaryButtonText = "复制诊断信息", CloseButtonText = "关闭", DefaultButton = ContentDialogButton.Close };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary) {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(result.Text);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                ShowFeedback("诊断信息已复制。", InfoBarSeverity.Success);
+            }
+        } catch (Exception ex) { ShowFeedback(ex.Message, InfoBarSeverity.Error); }
+        finally { DiagnosticsButton.IsEnabled = true; }
+    }
+
+    private async void OnRestoreOfficial(object sender, RoutedEventArgs e)
+    {
+        if (restorePending) return;
+        var confirm = new ContentDialog { XamlRoot = XamlRoot, Title = "恢复官方默认",
+            Content = "仅将仍指向本机网关的受管配置切回官方默认并停止本地网关；保留登录态、自定义条目与外部配置。",
+            PrimaryButtonText = "确认恢复", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        restorePending = true; RestoreOfficialButton.IsEnabled = false;
+        try {
+            UiMessage result = await App.RestoreOfficialAsync();
+            ShowFeedback(result.Message, result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+        } catch (Exception ex) { ShowFeedback(ex.Message, InfoBarSeverity.Error); }
+        finally { restorePending = false; RestoreOfficialButton.IsEnabled = true; }
+    }
+
+    private async void OnCheckUpdate(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        try {
+            UiMessage result = await App.CheckUpdateAsync();
+            if (!result.Ok || !result.HasUpdate) { ShowFeedback(result.Message, result.Ok ? InfoBarSeverity.Informational : InfoBarSeverity.Warning); return; }
+            var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "发现新版本 " + result.LatestVersion,
+                Content = result.Notes, PrimaryButtonText = "打开发布页", CloseButtonText = "关闭", DefaultButton = ContentDialogButton.Close };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary) App.OpenReleaseUrl(result.ReleaseUrl);
+        } catch (Exception ex) { ShowFeedback(ex.Message, InfoBarSeverity.Error); }
+        finally { CheckUpdateButton.IsEnabled = true; }
+    }
+
     private void OnFeedbackClosed(InfoBar sender, InfoBarClosedEventArgs args)
     {
         Feedback.Visibility = Visibility.Collapsed;
@@ -410,6 +460,8 @@ public sealed partial class HomeView : UserControl
 
     internal void VerifySelfTest()
     {
+        ClaudeSettingsView.Require(DiagnosticsButton is not null && RestoreOfficialButton is not null && CheckUpdateButton is not null &&
+            DiagnosticsButton.IsEnabled && RestoreOfficialButton.IsEnabled && CheckUpdateButton.IsEnabled, "home maintenance controls loaded");
         ClaudeSettingsView.Require(ClaudeStatusText is not null && ClaudePortText is not null &&
             ClaudeManageButton is not null && CodexStatusText is not null && CodexManageButton is not null,
             "home cards and controls loaded");

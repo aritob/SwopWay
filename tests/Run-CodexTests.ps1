@@ -42,6 +42,9 @@ foreach ($text in @(Get-SourceFunctionTexts (Join-Path $srcDir "claude_ctl.ps1")
 foreach ($text in @(Get-SourceFunctionTexts (Join-Path $srcDir "codex_ctl.ps1"))) {
     . ([scriptblock]::Create($text))
 }
+foreach ($text in @(Get-SourceFunctionTexts (Join-Path $srcDir "diagnostics.ps1"))) {
+    . ([scriptblock]::Create($text))
+}
 
 # Keep the production Stop-Codex classifier available for 021 lower-level
 # tests while the regular switch tests use the Stop-Codex double below.
@@ -6744,6 +6747,13 @@ $box.Done = $true
 # ================================================================ T39
 Run-Case "T39" {
     $fx = Initialize-Case "T39-desktop-sync"
+    $plain = Protect-SecretText '{"error":"model_not_found"}' 'fixture-secret-123'
+    Assert-True ($plain.Contains('model_not_found')) 'T39 ordinary upstream detail remains readable'
+    $masked = Protect-SecretText 'prefix fixture-secret-123 secret- suffix' 'fixture-secret-123'
+    Assert-True (-not $masked.Contains('fixture-secret-123') -and -not $masked.Contains('secret-')) 'T39 full secret and fragments are redacted'
+    $encoded = Protect-SecretText 'Bearer sample-token key%2Fwith%2Bspecial' 'key/with+special'
+    Assert-True (-not $encoded.Contains('sample-token') -and -not $encoded.Contains('key%2Fwith%2Bspecial')) 'T39 bearer and encoded secrets are redacted'
+    Assert-True ((Protect-SecretText 'prefix abc suffix' 'abc') -eq '[REDACTED]') 'T39 short secret redacts full text'
     $claudeXaml = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\ClaudeSettingsView.xaml'))
     $codexXaml = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\CodexSettingsView.xaml'))
     $testLabel = Chars @(0x6d4b,0x8bd5,0x8fde,0x63a5)
@@ -6833,6 +6843,81 @@ $box.Done = $true
         $null = $workerJob.PS.EndInvoke($workerJob.Handle)
         Assert-True ($workerJob.Box.Result.Ok -and $workerJob.Box.Result.Message -eq 'fixture:model-fixture') 'T39 provider test hook works in worker'
     } finally { $workerJob.PS.Dispose(); $workerJob.Runspace.Close(); $workerJob.Runspace.Dispose() }
+}
+
+# ================================================================ T40
+Run-Case "T40" {
+    $fx = Initialize-Case 'T40-diagnostics'
+    $lgInstallRoot = $fx.Dir
+    Write-Utf8 (Join-Path $fx.Dir 'VERSION') '2.22'
+    Assert-True ((Compare-LiteGatewayVersion '2.22' 'v2.22.0') -eq 0) 'T40 missing version components compare equal'
+    Assert-True ((Compare-LiteGatewayVersion '2.22.1' '2.23') -lt 0 -and (Compare-LiteGatewayVersion '2.100' '2.23') -gt 0) 'T40 numeric version ordering'
+    Assert-True (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/lite-gateway-for-ai-agent/releases/tag/v2.23') 'T40 trusted release URL'
+    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com.evil.test/aritob/lite-gateway-for-ai-agent/releases/tag/v1')) 'T40 rejects foreign host'
+    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/lite-gateway-for-ai-agent/releases-evil')) 'T40 rejects path prefix spoofing'
+    $sample = 'Bearer fixture-token sk-fixture-secret master_key="private value here" C:\Users\fixture-user\doc'
+    $oldUser = $env:USERNAME
+    try { $env:USERNAME = 'fixture-user'; $safe = Protect-DiagnosticText $sample } finally { $env:USERNAME = $oldUser }
+    Assert-True (-not $safe.Contains('fixture-token') -and -not $safe.Contains('sk-fixture-secret') -and -not $safe.Contains('private value here') -and -not $safe.Contains('fixture-user')) 'T40 diagnostics redact credentials and user path'
+    $plain = Protect-SecretText '{"error":"model_not_found"}' 'fixture-secret-123'
+    Assert-True ($plain.Contains('model_not_found')) 'T40 normal error detail retained'
+    $masked = Protect-SecretText 'fixture-secret-123 secret- Bearer unrelated-token' 'fixture-secret-123'
+    Assert-True (-not $masked.Contains('fixture-secret-123') -and -not $masked.Contains('secret-') -and -not $masked.Contains('unrelated-token')) 'T40 secrets and fragments redacted'
+    function Get-ClaudeDesktopModeState { return @{ Mode = 'api' } }
+    function Get-ClaudeGatewayIdentity { return @{ State = 'Owned'; Port = 4100 } }
+    function Get-ClaudeGatewayReadiness($timeout) { return @{ Reachable = $true; Available = 1 } }
+    function Invoke-ClaudeBridge($request, $mutation) { return @{ Ok = $true; BridgeOk = $true; RawJson = '{"data":{"status":"out_of_sync"}}' } }
+    function Get-HotPendingState { return @{ Status = 'missing' } }
+    function Get-DirectRestartPendingFilePath { return (Join-Path $fx.Dir 'no-pending') }
+    function Get-LiteGatewayRuntimeInfo { return @{ Valid = $true; Ready = $true } }
+    function Get-LiteGatewayCurrentModeLive { return 'official' }
+    $beforeFiles = @(Get-ChildItem -LiteralPath $fx.Dir -File -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }) -join '|'
+    $diag = Get-LiteGatewayDiagnostics
+    Assert-True ($diag.Ok -and $diag.Text.Contains('Claude Code') -and $diag.Text.Contains('Codex') -and $diag.Text.Contains('out_of_sync')) 'T40 diagnostics show both engines and sync state'
+    $afterFiles = @(Get-ChildItem -LiteralPath $fx.Dir -File -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }) -join '|'
+    Assert-True ($beforeFiles -ceq $afterFiles) 'T40 diagnostics do not modify fixture files'
+    foreach ($case in @('new', 'same', 'bad-url', 'error', 'timeout')) {
+        $probe = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $probe.Start()
+        $port = [int]$probe.LocalEndpoint.Port; $probe.Stop()
+        $ready = Join-Path $fx.Dir ('update-' + $case)
+        $server = Start-Job -ArgumentList $port, $ready, $case -ScriptBlock {
+            param($port, $ready, $case)
+            $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, [int]$port)
+            try {
+                $listener.Start(); [IO.File]::WriteAllText($ready, 'ready'); $client = $listener.AcceptTcpClient()
+                try {
+                    $stream = $client.GetStream(); $buffer = New-Object byte[] 4096; $null = $stream.Read($buffer, 0, $buffer.Length)
+                    if ($case -eq 'timeout') { Start-Sleep -Seconds 12; return }
+                    $tag = if ($case -eq 'same') { 'v2.22.0' } else { 'v2.23' }
+                    $url = if ($case -eq 'bad-url') { 'https://github.com.evil.test/releases/x' } else { 'https://github.com/aritob/lite-gateway-for-ai-agent/releases/tag/v2.23' }
+                    $body = [Text.Encoding]::UTF8.GetBytes((@{ tag_name = $tag; html_url = $url; body = 'fixture notes' } | ConvertTo-Json -Compress))
+                    $status = if ($case -eq 'error') { '500 Error' } else { '200 OK' }
+                    $header = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Type: application/json`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+                    $stream.Write($header, 0, $header.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
+                } finally { $client.Dispose() }
+            } finally { $listener.Stop() }
+        }
+        try {
+            $limit = [DateTime]::UtcNow.AddSeconds(15)
+            while (-not (Test-Path -LiteralPath $ready) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 50 }
+            Assert-True (Test-Path -LiteralPath $ready) 'T40 update fixture ready'
+            $script:updateCheckApiUrl = 'http://127.0.0.1:' + $port + '/latest'
+            $result = Invoke-LiteGatewayUpdateCheck
+            if ($case -in @('error', 'timeout')) { Assert-True (-not $result.Ok) ('T40 update failure is nonfatal: ' + $case) }
+            else {
+                Assert-True ($result.Ok -and [bool]$result.HasUpdate -eq ($case -ne 'same')) ('T40 update comparison: ' + $case)
+                if ($case -eq 'bad-url') { Assert-True ($result.ReleaseUrl -eq 'https://github.com/aritob/lite-gateway-for-ai-agent/releases') 'T40 unsafe URL falls back to release list' }
+            }
+            Wait-Job $server -Timeout 5 | Out-Null
+        } finally { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
+    }
+    $script:updateCheckApiUrl = $null
+    $installer = [IO.File]::ReadAllText((Join-Path $projectRoot 'installer\LiteGateway.iss'))
+    $packager = [IO.File]::ReadAllText((Join-Path $projectRoot 'tools\Build-Installer.ps1'))
+    Assert-True ($installer.Contains('CurUninstallStepChanged') -and $installer.Contains('usUninstall') -and $installer.Contains('UninstallSilent')) 'T40 uninstall hook is limited to uninstall'
+    Assert-True ($packager.Contains('diagnostics.ps1') -and $packager.Contains('Restore-OfficialDefaults.ps1') -and $packager.Contains('SHA256SUMS-v')) 'T40 packaging includes tools and checksum logic'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tests\Verify-OfficialRestore.ps1')
+    Assert-True ($LASTEXITCODE -eq 0) 'T40 standalone isolated restore'
 }
 
 # ---------------------------------------------------------------- summary

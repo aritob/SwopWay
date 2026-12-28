@@ -105,6 +105,7 @@ if (-not $script:appDir) {
 . ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $script:appDir "settings.ps1"))))
 . ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $script:appDir "claude_ctl.ps1"))))
 . ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $script:appDir "codex_ctl.ps1"))))
+. ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $script:appDir "diagnostics.ps1"))))
 
 # 进程名不硬编码：从 MSIX 清单里读 AUMID 对应的可执行文件，取不到才回退
 function Resolve-ProcName {
@@ -3205,7 +3206,7 @@ function Get-WorkerSourceText([string]$fileName) {
 function Get-WorkerFunctionTexts {
     $list = New-Object System.Collections.ArrayList
     if (-not $script:workerFunctionCache) { $script:workerFunctionCache = @{} }
-    foreach ($file in @("tray.ps1", "settings.ps1", "claude_ctl.ps1", "codex_ctl.ps1")) {
+    foreach ($file in @("tray.ps1", "settings.ps1", "claude_ctl.ps1", "codex_ctl.ps1", "diagnostics.ps1")) {
         $text = Get-WorkerSourceText $file
         if (-not $text) { continue }
         $cached = $script:workerFunctionCache[$file]
@@ -4466,7 +4467,7 @@ function Finalize-ExitTray {
 }
 
 function Request-ExitTray {
-    if ($script:claudeJob -or $script:switchJob -or $script:writeLocked) {
+    if ($script:claudeJob -or $script:switchJob -or $script:writeLocked -or $script:maintenanceRestoreBusy) {
         try { $script:ni.ShowBalloonTip(3000, $script:appName, '网关或配置操作进行中，请稍后退出。', [Windows.Forms.ToolTipIcon]::None) } catch { }
         return
     }
@@ -4682,6 +4683,13 @@ function Complete-NativeUiMessage($msg) {
         "claudeSyncDesktop" { Handle-ClaudeDesktopSyncRequest $msg }
         "codexManage" { Handle-CodexManageRequest $msg }
         "codexTestProvider" { Handle-CodexTestProviderRequest $msg }
+        "collectDiagnostics" { Start-LiteGatewayMaintenance 'diagnostics' ([int]$msg.requestId) }
+        "checkUpdate" { Start-LiteGatewayMaintenance 'update' ([int]$msg.requestId) }
+        "restoreOfficial" { Start-LiteGatewayMaintenance 'restore' ([int]$msg.requestId) }
+        "openUrl" {
+            $url = [string]$msg.url
+            if (Test-LiteGatewayReleaseUrl $url) { try { Start-Process $url } catch { Write-TrayLog '[ui] 无法打开发布页面。' } }
+        }
         "setStartup" {
             $reqId = 0
             try { $reqId = [int]$msg.requestId } catch { $reqId = 0 }
@@ -5067,6 +5075,7 @@ $script:nativeUiTimer.Add_Tick({
     try { Drain-NativeUi } catch { Write-TrayLog ('[ui] 排空失败：' + $_.Exception.Message) }
     try { Complete-ClaudeControl } catch { Write-TrayLog ('[claude] 处理结果失败：' + $_.Exception.Message) }
     try { Complete-CodexControl } catch { Write-TrayLog ('[codex] 处理结果失败：' + $_.Exception.Message) }
+    try { Complete-LiteGatewayMaintenance } catch { Write-TrayLog '[maintenance] 处理结果失败。' }
     try {
         if (-not $script:exitPending -and $null -ne $script:showSettingsEvent -and $script:showSettingsEvent.WaitOne(0)) { Open-SettingsWindow }
     } catch [ObjectDisposedException] { } catch { Write-TrayLog ('[ui] 唤醒失败：' + $_.Exception.Message) }

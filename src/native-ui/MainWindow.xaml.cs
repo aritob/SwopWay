@@ -189,6 +189,9 @@ public sealed partial class MainWindow : Window
         else if (action == "claudeSwitchMode") _ = TestClaudeModeSwitchAsync();
         else if (action == "claudeSyncDesktop") _ = TestClaudeSyncAsync();
         else if (action == "codexTestProvider") _ = TestCodexProviderAsync();
+        else if (action == "collectDiagnostics") _ = TestMaintenanceAsync("collectDiagnostics");
+        else if (action == "checkUpdate") _ = TestMaintenanceAsync("checkUpdate");
+        else if (action == "restoreOfficial") _ = TestMaintenanceAsync("restoreOfficial");
         else if (action == "codexImmediateSave") _ = codex.TriggerImmediateSaveForTest();
         else if (action == "claudeSettingsList") _ = App.CallClaudeSettingsAsync("list", "{\"protocol\":1,\"action\":\"list\",\"args\":{}}", false);
         else if (action == "claudeOpenLog") App.OpenClaudeLog();
@@ -221,6 +224,12 @@ public sealed partial class MainWindow : Window
         UiMessage result = await App.TestCodexProviderAsync("fixture", "fixture-model");
         send(new UiMessage { Type = "uiTestEvent", Action = "codexTestProviderResult", Ok = result.Ok });
     }
+    private async Task TestMaintenanceAsync(string action)
+    {
+        UiMessage result = action == "collectDiagnostics" ? await App.CollectDiagnosticsAsync() :
+            action == "checkUpdate" ? await App.CheckUpdateAsync() : await App.RestoreOfficialAsync();
+        send(new UiMessage { Type = "uiTestEvent", Action = action + "Result", Ok = result.Ok });
+    }
     public void OnCodexStatusPush(UiMessage message)
     {
         home.ApplyCodexState(message);
@@ -230,6 +239,12 @@ public sealed partial class MainWindow : Window
 
     public async Task<bool> ConfirmExitAsync()
     {
+        if (home.IsCommitPending)
+        {
+            Navigation.SelectedItem = HomeTab;
+            home.ShowCommitWarning();
+            return false;
+        }
         if (claude.IsCommitPending)
         {
             Navigation.SelectedItem = ClaudeTab;

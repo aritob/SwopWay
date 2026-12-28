@@ -362,6 +362,23 @@
                 </Grid>
             </Border>
 
+            <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE90F;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="维护与恢复" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="生成脱敏故障诊断报告，或在卸载/迁移前一键恢复双端官方默认配置。"
+                                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="DiagnosticsButton" Content="故障诊断" Click="OnDiagnostics" />
+                        <Button x:Name="RestoreOfficialButton" Content="恢复官方默认" Click="OnRestoreOfficial" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <TextBlock
                 Text="关于"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -388,12 +405,11 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBlock
-                        x:Name="AppVersionText"
-                        Grid.Column="2"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock x:Name="AppVersionText" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        <Button x:Name="CheckUpdateButton" Content="检查更新" Click="OnCheckUpdate" />
+                    </StackPanel>
                 </Grid>
             </Border>
 
