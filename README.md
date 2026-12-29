@@ -7,7 +7,7 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Windows CI](https://github.com/aritob/lite-gateway-for-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/aritob/lite-gateway-for-ai-agent/actions/workflows/ci.yml)
 
-**v2.23 下载**：[安装包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.23/LiteGateway-Setup-v2.23-x64.exe) · [便携包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.23/LiteGateway-Portable-v2.23-win-x64.zip) · [SHA-256 校验清单](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.23/SHA256SUMS-v2.23.txt) · [全部发布版本](https://github.com/aritob/lite-gateway-for-ai-agent/releases)
+**v2.24 下载**：[安装包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24/LiteGateway-Setup-v2.24-x64.exe) · [便携包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24/LiteGateway-Portable-v2.24-win-x64.zip) · [SHA-256 校验清单](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24/SHA256SUMS-v2.24.txt) · [全部发布版本](https://github.com/aritob/lite-gateway-for-ai-agent/releases)
 
 ## 界面预览
 
@@ -22,23 +22,28 @@
 | 能力 | Claude Code | Codex |
 |---|---|---|
 | 默认监听地址 | `127.0.0.1:4100` | `127.0.0.1:4200` |
-| 协议 | Anthropic `/v1/messages` | OpenAI Responses `/v1/responses` |
-| 热重载 | 控制面重载不可变运行快照 | 代次热切换 |
-| 模式 | Claude账号登录 / API接入 | ChatGPT账号登录 / API接入 |
-| 连接测试 | 发送前计费确认，后台测试 | 发送前计费确认，后台测试 |
-| 凭据 | `%LOCALAPPDATA%\LiteGateway\secrets.dpapi` | `%CODEX_HOME%\lite-gateway\secure.json`（默认 `%USERPROFILE%\.codex`） |
-| 桌面配置同步 | 只读差异检测与显式同步，保护外部和策略配置 | 管理受管提供商配置，保留外部配置段 |
+| 上游协议 | Anthropic `/v1/messages` | OpenAI Responses `/v1/responses` |
+| 运行模式 | Claude账号登录 / API接入 | ChatGPT账号登录 / API接入 |
+| 配置单位 | 模型 | 提供商及其模型 |
+| 测试连接 | 当前模型，发送前提示计费 | 所选模型（多模型可在确认框下拉选择），发送前提示计费 |
+| 运行中网关更新 | 重载不可变运行快照 | 配置代次热切换 |
+| 客户端配置 | 桌面推理条目，可预览差异并显式同步（自动轮转保留最近 3 份备份） | 受管提供商配置段，部分切换需确认状态 |
+| 配置保护 | 企业策略与外部推理条目保护 | 非托管配置段保护与登录态保留 |
+| 网关凭据库 | Windows DPAPI | Windows DPAPI |
+| 故障诊断与恢复官方默认 | 支持 | 支持 |
 
 ## 核心特性
 
-- **零配置分离冲突**：Claude Code 与 Codex 采用双进程、双端口、双配置、双 Windows DPAPI 凭据库严格隔离，一侧修改、重启或停机均不影响另一侧。
-- **保存即免重启热重载**：
-  - **Claude Code**：保存/删除/排序模型、确认旧 Key 关联或修改主口令后，通过 `/control/reload` 与不可变运行快照自动热重载生效，无需重启网关或弹窗确认。
-  - **Codex**：通过代次热切换机制实时生效，支持在「API接入」与「ChatGPT账号登录」之间快速切换。
-- **Claude 模式切换**：在「Claude账号登录」与「API接入」之间切换；自动管理本机网关和 Claude 桌面应用的第三方推理选择，保留已有条目并保护策略托管与外部配置。
-- **原生 Windows 11 体验**：Mica 深浅色主题自适应、左侧导航设置中心（`主页` / `Claude Code` / `Codex`）、对称右键托盘菜单（两侧均含三级「运行模式」子菜单、置顶与 `Esc` 收起）以及可在设置中静音的桌面通知。
-- **新电脑开箱即用**：提供用户目录免管理员安装的 Inno Setup 安装包与绿色便携包；支持 Claude Code 首次启动零命令行初始化主口令，以及在主页一键管理开机自启动、开始菜单与桌面快捷方式。
-- **UI 与宿主单通道收口**：WinUI 3 进程仅作为纯粹展示与交互层，全部配置读写、日志打开与网关控制均经单一 `UiBridge` stdio 通道交由托盘宿主串行调度。
+- **双引擎独立运行与配置隔离**：两套网关采用独立进程、端口、配置文件与 Windows DPAPI 凭据库，分别管理配置和生命周期。
+- **运行模式切换**：
+  - **Claude Code**：在「Claude账号登录」与「API接入」之间切换，管理本机网关与 Claude 桌面应用的第三方推理选择，保留已有条目并尊重企业策略和外部配置；账号登录下若存在受管残留网关会统一提示并提供停止入口。
+  - **Codex**：在「ChatGPT账号登录」与「API接入」之间切换，管理本机网关与受管提供商配置，保留已有登录数据与非托管配置段；账号登录下若存在受管残留网关同样统一提示并提供停止入口。
+- **运行中网关免重启更新**：
+  - **Claude Code**：网关运行中时，新增/编辑/删除/排序模型、确认旧 Key 关联及修改主口令可经 `/control/reload` 重载不可变快照；涉及桌面应用条目差异或主口令变更时，仍需按提示显式同步条目或重启客户端。
+  - **Codex**：配置保存后通过配置代次热切换加载；切换到「API接入」或「ChatGPT账号登录」以及部分客户端变更后，需按界面状态提示核对是否已加载并完成客户端切换。
+- **连接测试与写后保护**：双端均支持后台发送真实请求（发送前提示可能计费），并对 HTTP 2xx 响应执行有界正文校验与中文错误分类；Claude 桌面条目同步采用预览指纹校验、写后复查分级反馈与同条目最近 3 份备份轮转。
+- **原生 Windows 11 体验**：Mica 深浅色主题自适应、左侧导航设置中心（`主页` / `Claude Code` / `Codex`）、对称右键托盘菜单（两侧均含三级「运行模式」子菜单、置顶与 `Esc` 收起）以及可在设置中静音的桌面通知；提供免管理员安装的 Inno Setup 安装包与便携包，支持 Claude Code 首次启动零命令行初始化主口令及主页一键管理开机自启动与快捷方式。
+- **统一的界面与后台控制架构**：WinUI 3 界面仅承担展示与交互，配置读写、日志打开、切换超时兜底与网关控制由后台宿主统一调度。
 
 ## 系统架构概览
 
@@ -47,14 +52,14 @@ LiteGateway.exe                 C# 5 极薄宿主（单实例、托盘启动与�
  └─ src/tray/                   PowerShell 5.1 宿主控制层
      ├─ tray.ps1                公共托盘壳、菜单与 UiBridge 消息路由
      ├─ claude_ctl.ps1          Claude Code 异步控制器（含自动热重载）
-     ├─ codex_ctl.ps1           Codex 异步控制器（含模式切换）
+     ├─ codex_ctl.ps1           Codex 异步控制器（含模式切换与双阶段刷新）
      ├─ diagnostics.ps1         脱敏诊断、手动更新与安全恢复
      └─ settings.ps1            Codex 配置事务与 DPAPI 凭据逻辑
 
 tools/Restore-OfficialDefaults.ps1  独立恢复官方默认配置
 
 runtime/ui/LiteGateway.NativeUi.exe
- └─ src/native-ui/              WinUI 3 设置窗口与原生托盘菜单（纯展示层）
+ └─ src/native-ui/              WinUI 3 设置窗口与原生托盘菜单（纯展示层，经单一 UiBridge stdio 与宿主通信）
 
 runtime/gateway/lite-gateway.exe
  └─ src/gateway/                Python + FastAPI + Uvicorn + httpx
@@ -71,44 +76,57 @@ runtime/gateway/lite-gateway.exe
 
 ### 下载与安装
 
-从 [GitHub Releases](https://github.com/aritob/lite-gateway-for-ai-agent/releases) 下载对应版本的发布包（如 `v2.23`）：
+从 [GitHub Releases](https://github.com/aritob/lite-gateway-for-ai-agent/releases) 下载对应版本的发布包（当前 `v2.24`）：
 
-- **安装包（推荐）**：`LiteGateway-Setup-v2.23-x64.exe`（默认安装至用户目录，无需管理员权限）
-- **便携包**：`LiteGateway-Portable-v2.23-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
-- **校验清单**：`SHA256SUMS-v2.23.txt`（用于核对下载文件的 SHA-256）
+- **安装包（推荐）**：`LiteGateway-Setup-v2.24-x64.exe`（默认安装至用户目录，无需管理员权限）
+- **便携包**：`LiteGateway-Portable-v2.24-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
+- **校验清单**：`SHA256SUMS-v2.24.txt`（用于核对下载文件的 SHA-256）
 
-### 首次配置
+### 首次配置流程
+
+两侧遵循同一条配置主线：**进入设置 → 必要初始化 → 新增并保存 → 可选测试连接 → 切换 API 接入 → 核对状态 → 恢复账号**。
 
 - **Claude Code**：
-  1. 打开设置中心 → 左侧进入 **Claude Code** 页；
-  2. 点击右上角 `…` → **初始化主口令**，设置你的本地主口令；
-  3. 点击 **新增模型**，填写模型别名、上游地址、上游模型名与 API Key 并保存；
-  4. 在右上角 `…` 或托盘右键「运行模式」中选择 **API接入**，自动启动网关并选择或创建 Claude 桌面应用条目；选择 **Claude账号登录** 可停用该条目并停止网关；
-  5. 如在其他 Claude Code 运行环境中使用，可设置 `ANTHROPIC_BASE_URL=http://127.0.0.1:4100` 及对应主口令。
+  1. 进入设置中心 **Claude Code** 页；
+  2. 点击右上角 `…` → **初始化主口令**，完成首次凭据库与配置初始化；
+  3. 点击 **新增模型**，填写别名、上游地址、上游模型名与 API Key 并保存；
+  4. （可选）点击模型行操作测试连接；测试会发送真实上游请求并可能产生计费；
+  5. 在右上角 `…` 或托盘右键「运行模式」选择 **API接入**，自动启动网关并复用/创建桌面推理条目；若桌面条目存在差异，可预览差异后显式同步；
+  6. 分别核对三层状态：本机网关运行中、上游连接测试结果、以及客户端实际接入情况。在其他 Claude Code 环境中可通过 `ANTHROPIC_BASE_URL=http://127.0.0.1:4100` 与对应主口令接入；
+  7. 需要切回时选择 **Claude账号登录**（保留第三方条目并停止受管本机网关）。
 - **Codex**：
-  1. 打开设置中心 → 左侧进入 **Codex** 页；
-  2. 新增第三方提供商与模型并填入 API Key（保存即生效）；
-  3. 在右上角 `…` 或托盘右键「运行模式」中切换 **API接入** 或 **ChatGPT账号登录**。
+  1. 进入设置中心 **Codex** 页（无需单独初始化主口令）；
+  2. 点击 **新增提供商**，在弹窗内配置提供商地址、API Key 并添加其下属模型，保存后等待配置状态更新；
+  3. （可选）点击测试连接（多模型提供商可在确认框内下拉选择待测模型）；测试会发送真实上游请求并可能产生计费；
+  4. 在右上角 `…` 或托盘右键「运行模式」选择 **API接入**，核对「配置已保存 / 网关已运行 / 客户端已切换」三项状态；
+  5. 需要切回时选择 **ChatGPT账号登录**（保留登录态与非托管配置段，并停止受管本机网关）。
 
-常用路径：
-- Claude Code 配置：`config/config.thin.yaml`（示例见 [config/config.thin.example.yaml](config/config.thin.example.yaml)）
-- Claude Code 日志：`%LOCALAPPDATA%\LiteGateway\logs\thin-gateway.log`
-- Codex 配置与日志：位于 `%CODEX_HOME%`（默认 `%USERPROFILE%\.codex`）
+### 常用文件路径
+
+| 文件用途 | Claude Code | Codex |
+|---|---|---|
+| 配置文件 | 安装目录下的 `config/config.thin.yaml`（示例见 [config/config.thin.example.yaml](config/config.thin.example.yaml)） | `%CODEX_HOME%\config.toml` |
+| 凭据库 | `%LOCALAPPDATA%\LiteGateway\secrets.dpapi` | `%CODEX_HOME%\lite-gateway\secure.json` |
+| 网关日志 / 输出 | `%LOCALAPPDATA%\LiteGateway\logs\thin-gateway.log` | `%CODEX_HOME%\lite-gateway\gateway.out.log`、`gateway.err.log` |
+| 托盘运行日志 | 无独立文件 | `%CODEX_HOME%\tray.log` |
+| 桌面条目备份 | `%LOCALAPPDATA%\LiteGateway\backups\claude-3p`（同条目轮转保留最近 3 份，含本机主口令，请勿分享） | 无对应的 Claude 条目备份 |
+
+说明：`%CODEX_HOME%` 默认为 `%USERPROFILE%\.codex`。Codex 设置页主按钮「查看日志」打开 `%CODEX_HOME%\tray.log`；点击顶部 `…` →「查看网关输出日志」可打开 `gateway.out.log` / `gateway.err.log`。
 
 ## 安全与凭据边界
 
 - **严格本机回环**：两个网关仅绑定 `127.0.0.1`，禁用代理头转发与上游重定向，统一 `128 MiB` 请求体与非流式响应体上限。
-- **DPAPI 加密隔离**：网关凭据库中的第三方 API Key、主口令与控制令牌使用当前用户 Windows DPAPI 加密存储，不进入命令行参数、日志或 Git。为供 Claude 桌面应用访问本机网关，自动创建的桌面推理条目按其配置格式保存本机主口令；请勿分享该配置条目。
-- **本机控制面隔离**：`/control/*` 控制接口使用独立控制令牌（与业务口令隔离）；停止或重启进程前严格核验 PID、启动时间、用户 SID、可执行文件路径与命令行，绝不误杀未知监听进程。
+- **DPAPI 加密隔离**：网关凭据库中的第三方 API Key、主口令与控制令牌使用当前用户 Windows DPAPI 加密存储，不进入命令行参数、日志或 Git。为供 Claude 桌面应用访问本机网关，自动创建的桌面推理条目及其原文备份按其配置格式保存本机主口令，请勿分享该条目或 `%LOCALAPPDATA%\LiteGateway\backups\claude-3p` 目录。
+- **本机控制面与进程核验**：`/control/*` 控制接口使用独立控制令牌（与业务口令隔离）；停止或重启网关前核验 PID、启动时间、用户 SID、可执行文件路径与命令行，网关进程身份无法核验时停止操作并提示核对。
 - **回环令牌说明**：Codex 桌面客户端需要读取本机回环令牌以访问 `http://127.0.0.1:4200/v1`，该随机令牌在 `config.toml` 内仅写入 `[model_providers.lite_gateway].experimental_bearer_token`（同时以 DPAPI 保存），绝不发送至外部上游。
-- **非托管段与官方模式保护**：Codex 严格区分托管与非托管 `[model_providers.*]` 配置段；Claude 桌面应用的企业策略或外部第三方推理配置不会被覆盖。已有本机条目原样复用，修改主口令后需在该条目中同步更新口令。
-- **事务与退出保护**：退出前会保护正在进行的配置写入并确认未保存草稿；发生异常中断时可通过 DPAPI 保护的事务备份恢复。
+- **非托管段与官方模式保护**：Codex 严格区分托管与非托管 `[model_providers.*]` 配置段；Claude 桌面应用的企业策略或外部第三方推理配置不会被覆盖。已有本机条目原样复用，修改主口令后需按提示同步条目或更新口令。
+- **事务、客户端与退出保护**：退出前会保护正在进行的配置写入并确认未保存草稿；切换模式关闭客户端时若 12 秒内未退出或无主窗口可温和关闭，会安全取消切换（`CLIENT_TIMEOUT`）并保留原配置，不强杀客户端进程。异常中断可通过 DPAPI 保护的事务备份恢复。
 
 ## 常见故障与安全卸载
 
-遇到问题时，可在主页点击「故障诊断」，预览并复制脱敏报告后提交 Issue。请检查报告内容，切勿上传 `secrets.dpapi`、`secure.json`、`auth.json` 或真实配置文件。
+遇到问题时，可在主页点击「故障诊断」，预览并复制脱敏报告后提交 Issue。请检查报告内容，切勿上传 `secrets.dpapi`、`secure.json`、`auth.json`、真实配置文件或桌面条目备份。
 
-卸载或迁移前，可在主页选择「恢复官方默认」：受管配置切回官方登录并停止相应本地网关，登录态、自定义条目及外部配置保留。也可先退出托盘，再运行 `tools/Restore-OfficialDefaults.ps1`；工具会拒绝与运行中的托盘并发操作。真正的非静默卸载会提供可选恢复提示，覆盖升级不会触发该卸载钩子。
+卸载或迁移前，可在主页选择「恢复官方默认」：受管配置切回官方登录并补检停止残留本地网关，登录态、自定义条目及外部配置保留。也可先退出托盘，再运行 `tools/Restore-OfficialDefaults.ps1`；工具会拒绝与运行中的托盘并发操作。真正的非静默卸载会提供可选恢复提示，覆盖升级不会触发该卸载钩子。
 
 ## 从源码构建与验证（开发者）
 
@@ -134,9 +152,9 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 ```
 
 产物输出至 `dist/`（已被 `.gitignore` 排除，不入库）：
-- `dist\LiteGateway-Setup-v2.23-x64.exe`
-- `dist\LiteGateway-Portable-v2.23-win-x64.zip`
-- `dist\SHA256SUMS-v2.23.txt`
+- `dist\LiteGateway-Setup-v2.24-x64.exe`
+- `dist\LiteGateway-Portable-v2.24-win-x64.zip`
+- `dist\SHA256SUMS-v2.24.txt`
 
 ### 运行全量测试
 
@@ -144,7 +162,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\Run-AllTests.ps1 -Python <python.exe>
 ```
 
-测试使用临时目录、虚构凭据和非生产回环端口，涵盖 PowerShell 编码与语法、Codex 凭据策略、Claude / Codex Python 单元测试、隔离哨兵、宿主回归（`T01–T40`）、独立恢复、桌面生命周期、桌面重载与热切换自测、Claude 控制器安全与代理绕过、WinUI 3 三档自测、`Verify-NativeUi.py` 协议握手与 `Verify-Packaged.py` 打包版双进程集成。
+测试使用临时目录、虚构凭据和非生产回环端口，涵盖 PowerShell 编码与语法、Codex 凭据策略、Claude / Codex Python 单元测试、隔离哨兵、宿主回归（`T01–T42`）、独立恢复、桌面生命周期、桌面重载与热切换自测、Claude 控制器安全与代理绕过、WinUI 3 三档自测、`Verify-NativeUi.py` 协议握手与 `Verify-Packaged.py` 打包版双进程集成。
 
 只读检查 Claude Code 配置示例命令（切勿将真实密钥或主口令放入命令行）：
 
