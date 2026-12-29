@@ -65,7 +65,7 @@ public sealed partial class ProviderEditorDialog : ContentDialog
             .Distinct(StringComparer.Ordinal)
             .ToList();
         if (allLevels.Count == 0)
-            allLevels.AddRange(["low", "medium", "high", "max"]);
+            allLevels.AddRange((string[])["low", "medium", "high", "max"]);
 
         WireBox.ItemsSource = new[] { "responses", "chat" };
         WireBox.SelectedItem = existing?.WireApi is "chat" ? "chat" : "responses";

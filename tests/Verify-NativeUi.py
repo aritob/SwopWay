@@ -107,8 +107,27 @@ def run():
             send(type="uiTestCommand", text="codexStatus")
             codex_status = wait_for("codexStatus")
             assert codex_status.get("requestId", 0) > 0
+            assert codex_status.get("sessionId") == "fixture-session" and codex_status.get("refreshRows") is True
             send(type="codexStatusResult", requestId=codex_status["requestId"], ok=True,
-                 currentProvider="lite_gateway", gatewayOnline=True, gatewayStatusReason="")
+                 currentProvider="lite_gateway", gatewayOnline=True, gatewayStatusReason="",
+                 sessionId="fixture-session", refreshToken="fixture-token",
+                 rows=[{"rowId": "r0", "label": "Reloaded fixture", "provider": "fixture", "models": []}])
+            accepted = wait_for("codexAcceptRefresh")
+            assert accepted.get("sessionId") == "fixture-session" and accepted.get("refreshToken") == "fixture-token"
+            refresh_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexRefreshResult")
+            assert refresh_event.get("requestSeq") == 1 and refresh_event.get("text") == "Reloaded fixture"
+            send(type="uiTestCommand", text="codexEditBusyOn")
+            wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexEditBusyOn")
+            send(type="uiTestCommand", text="codexStatus")
+            editing_status = wait_for("codexStatus")
+            assert editing_status.get("refreshRows") is False
+            send(type="codexStatusResult", requestId=editing_status["requestId"], ok=True,
+                 currentProvider="lite_gateway", gatewayOnline=True, sessionId="fixture-session",
+                 refreshToken="ignored-token", rows=[{"rowId": "r1", "label": "Must not replace", "provider": "other"}])
+            refresh_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexRefreshResult")
+            assert refresh_event.get("requestSeq") == 1 and refresh_event.get("text") == "Reloaded fixture"
+            send(type="uiTestCommand", text="codexEditBusyOff")
+            wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexEditBusyOff")
 
             send(type="uiTestCommand", text="homeCodexManage")
             home_codex_manage = wait_for("codexManage")
@@ -125,6 +144,8 @@ def run():
             send(type="uiTestCommand", text="codexOpenLog")
             open_log = wait_for("openCodexLog")
             assert open_log.get("type") == "openCodexLog"
+            send(type="uiTestCommand", text="codexOpenGatewayLog")
+            assert wait_for("openCodexGatewayLog").get("type") == "openCodexGatewayLog"
 
             send(type="uiTestCommand", text="homeSetStartup")
             set_startup = wait_for("setStartup")

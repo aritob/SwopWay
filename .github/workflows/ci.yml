@@ -58,7 +58,17 @@ jobs:
       - name: Isolated host regression subset (no desktop T19)
         shell: powershell
         run: |
-          foreach ($case in @('T01','T02','T03')) {
+          $hostRoot = Join-Path $env:GITHUB_WORKSPACE 'build\host-ci'
+          New-Item -ItemType Directory -Force -Path $hostRoot | Out-Null
+          $hostRoot = python -c "import os,sys; print(os.path.realpath(sys.argv[1]))" $hostRoot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:LOCALAPPDATA = Join-Path $hostRoot 'local'
+          $env:CODEX_HOME = Join-Path $hostRoot 'codex'
+          $env:TEMP = Join-Path $hostRoot 'temp'
+          $env:TMP = $env:TEMP
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA,$env:CODEX_HOME,$env:TEMP | Out-Null
+          # T19 requires a desktop; T38/T40 require a prebuilt gateway.
+          foreach ($case in @('T01','T02','T03','T34','T35','T36','T37','T39','T41','T42')) {
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/Run-CodexTests.ps1 -Only $case
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

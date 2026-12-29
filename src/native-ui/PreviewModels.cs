@@ -27,12 +27,12 @@ public sealed class PreviewModel(
 public static class PreviewFixtures
 {
     public static IReadOnlyList<PreviewModel> CreateModels() =>
-    [
-        new("claude-sonnet-5-5", "DeepSeek", "deepseek-flash",
-            "https://api.deepseek.com/anthropic", "300", true),
-        new("claude-haiku-5-5", "GLM", "glm-5.3-flash",
-            "https://open.bigmodel.cn/api/anthropic", "300", true),
-        new("claude-opus-5-5", "MiniMax", "MiniMax-M4",
-            "https://api.minimax.cn/anthropic", "300", true)
+    (PreviewModel[])[
+        new("claude-sonnet-4-5", "Provider A", "model-sonnet",
+            "https://provider-a.example.test/anthropic", "300", true),
+        new("claude-haiku-4-5", "Provider B", "model-haiku",
+            "https://provider-b.example.test/anthropic", "300", true),
+        new("claude-opus-4-5", "Provider C", "model-opus",
+            "https://provider-c.example.test/anthropic", "300", true)
     ];
 }

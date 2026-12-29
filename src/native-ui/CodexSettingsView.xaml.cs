@@ -302,17 +302,22 @@ public sealed partial class CodexSettingsView : UserControl
     internal Task TriggerStatusRefreshForTest() => RefreshCodexStatusAsync();
     internal Task TriggerCodexManageForTest() => ManageCodexAsync();
     internal void TriggerOpenLogsForTest() => App.OpenCodexLog();
+    internal void TriggerOpenGatewayLogsForTest() => App.OpenCodexGatewayLog();
+    internal (int Count, string First) ProvidersForTest() => (providers.Count, providers.Count > 0 ? providers[0].Label : "");
+    internal void SetProviderEditingForTest(bool editing) => providerDialogOpen = editing;
     internal Task<UiMessage> TriggerImmediateSaveForTest() => App.SaveCodexSettingsAsync(sessionId, providers.Select(p => p.ToRow()).ToList());
 
     private async Task RefreshCodexStatusAsync()
     {
         if (codexStatusBusy) return;
         codexStatusBusy = true;
+        bool refreshRows = !saving && !providerDialogOpen;
+        if (refreshRows) { ProviderList.IsEnabled = false; BtnAddProvider.IsEnabled = false; }
         CodexRefreshButton.IsEnabled = false;
         UpdateGatewayCard();
         try
         {
-            UiMessage result = await App.RequestCodexStatusAsync();
+            UiMessage result = await App.RequestCodexStatusAsync(sessionId, refreshRows);
             if (!result.Ok)
             {
                 if (!string.IsNullOrEmpty(result.Message))
@@ -320,7 +325,19 @@ public sealed partial class CodexSettingsView : UserControl
                 return;
             }
             ApplyCodexStatus(result);
+            bool appliedRows = false;
+            if (refreshRows && !saving && !providerDialogOpen && result.Rows is not null &&
+                result.SessionId == sessionId && !string.IsNullOrEmpty(result.RefreshToken))
+            {
+                App.AcceptCodexRefresh(sessionId, result.RefreshToken);
+                ApplyRows(result.Rows);
+                SetBlockedBar(!string.IsNullOrEmpty(result.BlockedReason) ? result.BlockedReason :
+                    result.WriteBlocked ? (string.IsNullOrEmpty(result.WriteBlockedReason) ? "写入已暂停。" : result.WriteBlockedReason) : "");
+                appliedRows = true;
+            }
             CodexStatusUpdated?.Invoke(result);
+            if (!App.IsPreview) ShowBar(InfoBarSeverity.Informational, "操作状态", appliedRows ?
+                "已刷新 Codex 状态与提供商列表。" : "已刷新 Codex 网关状态；编辑完成后可刷新提供商列表。");
         }
         catch (Exception exception)
         {
@@ -329,6 +346,7 @@ public sealed partial class CodexSettingsView : UserControl
         finally
         {
             codexStatusBusy = false;
+            if (refreshRows) { ProviderList.IsEnabled = true; BtnAddProvider.IsEnabled = !BlockedBar.IsOpen && !saving && !providerDialogOpen; }
             CodexRefreshButton.IsEnabled = true;
             UpdateGatewayCard();
         }
@@ -377,6 +395,12 @@ public sealed partial class CodexSettingsView : UserControl
         App.OpenCodexLog();
     }
 
+    private void OnOpenCodexGatewayLog(object sender, RoutedEventArgs e)
+    {
+        if (App.IsPreview) { ShowBar(InfoBarSeverity.Informational, "界面预览", "界面预览不打开外部日志。"); return; }
+        App.OpenCodexGatewayLog();
+    }
+
     private async void OnAddProvider(object sender, RoutedEventArgs e) => await OpenProviderDialogAsync(null);
 
     private async void OnEditProviderCard(object sender, RoutedEventArgs e)
@@ -393,7 +417,7 @@ public sealed partial class CodexSettingsView : UserControl
 
     private async Task OpenProviderDialogAsync(ProviderDraft? existing)
     {
-        if (providerDialogOpen || saving || BlockedBar.IsOpen) return;
+        if (providerDialogOpen || saving || codexStatusBusy || BlockedBar.IsOpen) return;
         providerDialogOpen = true;
         BtnAddProvider.IsEnabled = false;
         var dialog = new ProviderEditorDialog(providers.Select(p => p.ProviderId), existing, allLevels)
@@ -471,7 +495,7 @@ public sealed partial class CodexSettingsView : UserControl
             dialog.ClearSensitiveInput();
             activeDialog = null;
             providerDialogOpen = false;
-            BtnAddProvider.IsEnabled = !BlockedBar.IsOpen && !saving;
+            BtnAddProvider.IsEnabled = !BlockedBar.IsOpen && !saving && !codexStatusBusy;
         }
     }
 
@@ -482,10 +506,10 @@ public sealed partial class CodexSettingsView : UserControl
         var down = menu.Items[1] as MenuFlyoutItem;
         var draft = up?.Tag as ProviderDraft;
         int index = draft is null ? -1 : providers.IndexOf(draft);
-        if (up is not null) up.IsEnabled = !saving && index > 0;
-        if (down is not null) down.IsEnabled = !saving && index >= 0 && index < providers.Count - 1;
+        if (up is not null) up.IsEnabled = !saving && !codexStatusBusy && index > 0;
+        if (down is not null) down.IsEnabled = !saving && !codexStatusBusy && index >= 0 && index < providers.Count - 1;
         var test = menu.Items.OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Text == "测试连接");
-        if (test is not null) test.IsEnabled = !saving && !providerDialogOpen;
+        if (test is not null) test.IsEnabled = !saving && !providerDialogOpen && !codexStatusBusy;
     }
 
     private async void OnProviderMoveUp(object sender, RoutedEventArgs e)
@@ -520,7 +544,7 @@ public sealed partial class CodexSettingsView : UserControl
 
     private async void OnProviderTest(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuFlyoutItem { Tag: ProviderDraft draft } || saving || providerDialogOpen) return;
+        if (sender is not MenuFlyoutItem { Tag: ProviderDraft draft } || saving || providerDialogOpen || codexStatusBusy) return;
         if (!draft.HasKey || draft.Models.Count == 0 || draft.IsNew) {
             ShowBar(InfoBarSeverity.Warning, "无法测试", "请先保存该提供商的 API Key 并至少配置一个模型后再测试连接。"); return;
         }
@@ -541,7 +565,7 @@ public sealed partial class CodexSettingsView : UserControl
 
     private async Task MoveProviderImmediateAsync(ProviderDraft draft, int delta)
     {
-        if (saving || BlockedBar.IsOpen) return;
+        if (saving || codexStatusBusy || BlockedBar.IsOpen) return;
         int index = providers.IndexOf(draft);
         int target = index + delta;
         if (index < 0 || target < 0 || target >= providers.Count) return;
@@ -577,7 +601,7 @@ public sealed partial class CodexSettingsView : UserControl
 
     private async void OnProviderDelete(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuFlyoutItem { Tag: ProviderDraft draft } || saving || BlockedBar.IsOpen) return;
+        if (sender is not MenuFlyoutItem { Tag: ProviderDraft draft } || saving || codexStatusBusy || BlockedBar.IsOpen) return;
         var confirm = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
@@ -678,10 +702,16 @@ public sealed partial class CodexSettingsView : UserControl
     {
         ClaudeSettingsView.Require(CodexGatewayActions.Children.Count == 4,
             "Codex top card has 4 action controls including more menu");
+        ClaudeSettingsView.Require(CodexGatewayLogMenuItem?.Text == "查看网关输出日志", "Codex gateway log menu exists");
+        var previewRows = App.CreateCodexPreviewRows();
+        ClaudeSettingsView.Require(previewRows.Count == 3 && previewRows[0].Models.Count == 2 &&
+            previewRows.Skip(1).All(r => r.Models.Count == 1) &&
+            previewRows.All(r => Uri.TryCreate(r.BaseUrl, UriKind.Absolute, out var u) && u.Host.EndsWith(".example.test", StringComparison.Ordinal)),
+            "three reserved-domain Codex preview providers");
         ClaudeSettingsView.Require(ProviderList.ItemTemplate.LoadContent() is DependencyObject providerTemplate && ClaudeSettingsView.TemplateHasTestConnection(providerTemplate),
             "Codex provider menu includes connection test");
 
-        var create = new ProviderEditorDialog(["existing"]);
+        var create = new ProviderEditorDialog((string[])["existing"]);
         create.VerifyDefaultsAndValidation();
 
         var existingDraft = new ProviderDraft
@@ -704,7 +734,7 @@ public sealed partial class CodexSettingsView : UserControl
         multiPicker!.SelectedIndex = 1;
         ClaudeSettingsView.Require((string)multiPicker.SelectedItem == "m2", "multi model confirmation selects requested model");
         existingDraft.Models.RemoveAt(1);
-        var edit = new ProviderEditorDialog(["existing"], existingDraft);
+        var edit = new ProviderEditorDialog((string[])["existing"], existingDraft);
         ClaudeSettingsView.Require(edit.Title as string == "编辑提供商", "edit dialog title");
         ClaudeSettingsView.Require(!edit.CanRevealStoredKeyForTest, "reveal disabled before callback attached");
         edit.RevealRequested = (_, _) => { };

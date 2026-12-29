@@ -178,9 +178,15 @@ public sealed partial class MainWindow : Window
     {
         if (action == "homeClaudeManage") _ = home.TriggerClaudeManageForTest();
         else if (action == "homeCodexManage") _ = home.TriggerCodexManageForTest();
-        else if (action == "codexStatus") _ = codex.TriggerStatusRefreshForTest();
+        else if (action == "codexStatus") _ = TestCodexStatusAsync();
+        else if (action == "codexEditBusyOn" || action == "codexEditBusyOff")
+        {
+            codex.SetProviderEditingForTest(action == "codexEditBusyOn");
+            send(new UiMessage { Type = "uiTestEvent", Action = action, Ok = true });
+        }
         else if (action == "codexManage") _ = codex.TriggerCodexManageForTest();
         else if (action == "codexOpenLog") codex.TriggerOpenLogsForTest();
+        else if (action == "codexOpenGatewayLog") codex.TriggerOpenGatewayLogsForTest();
         else if (action == "homeSetStartup") _ = App.SetStartupAsync(true);
         else if (action == "homeSetUiPrefs") _ = App.SetUiPrefsAsync("dark", false, false);
         else if (action == "homeOpenDir") App.OpenDir("codex");
@@ -213,6 +219,12 @@ public sealed partial class MainWindow : Window
     {
         UiMessage result = await App.SwitchClaudeModeAsync("api");
         send(new UiMessage { Type = "uiTestEvent", Action = "claudeModeResult", Ok = result.Ok, ClaudeMode = result.ClaudeMode, Message = result.Message });
+    }
+    private async Task TestCodexStatusAsync()
+    {
+        await codex.TriggerStatusRefreshForTest();
+        var (count, first) = codex.ProvidersForTest();
+        send(new UiMessage { Type = "uiTestEvent", Action = "codexRefreshResult", Text = first, RequestSeq = count });
     }
     private async Task TestCodexModeSwitchAsync()
     {

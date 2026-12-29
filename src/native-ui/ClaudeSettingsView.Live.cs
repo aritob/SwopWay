@@ -59,6 +59,17 @@ public sealed partial class ClaudeSettingsView
     {
         if (liveClosed)
             return;
+        if (App.IsPreview && !App.IsSelfTest)
+        {
+            AddModelButton.IsEnabled = !liveBusy;
+            ModelList.IsEnabled = !liveBusy;
+            RefreshButton.IsEnabled = !liveBusy;
+            LogsButton.IsEnabled = !liveBusy;
+            RestartButton.IsEnabled = !liveBusy;
+            MasterKeyMenuItem.IsEnabled = !liveBusy;
+            SyncDesktopMenuItem.IsEnabled = !liveBusy;
+            return;
+        }
         AddModelButton.IsEnabled = liveLoaded && liveInitialized && !liveBusy;
         MasterKeyMenuItem.Text = liveInitialized ? "修改主口令" : "初始化主口令";
         MasterKeyMenuItem.IsEnabled = liveLoaded && !liveBusy;

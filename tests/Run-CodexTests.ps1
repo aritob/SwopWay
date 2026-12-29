@@ -7010,6 +7010,71 @@ Run-Case "T41" {
     Assert-True ($tray.Contains("'codexStop'") -and $menu.Contains('codexResidual')) 'T41 native and fallback menus expose controlled stop'
 }
 
+# ================================================================ T42
+Run-Case "T42" {
+    $fx = Initialize-Case 'T42-refresh-and-log'
+    Set-TestTrayIcon
+    $script:sentUi = New-Object System.Collections.ArrayList
+    function Send-NativeUi($message) { [void]$script:sentUi.Add($message); return $true }
+    $display = Get-DisplayProviderState
+    $script:nativeSettings = New-NativeSettingsSession ([string]$display.CurrentProvider) '' '' 'missing'
+    $original = $script:nativeSettings
+    $fx.Rows[1].Label = 'Fresh fixture provider'
+    Write-Utf8 $script:providersFile (ConvertTo-JsonPrettyText (ConvertTo-ProviderDocument $fx.Rows))
+    Complete-NativeUiMessage @{ type = 'codexStatus'; requestId = 42; sessionId = $original.Id; refreshRows = $true }
+    $reply = @($script:sentUi | Where-Object { $_.type -eq 'codexStatusResult' -and $_.requestId -eq 42 })
+    Assert-True ($reply.Count -eq 1 -and $reply[0].ok -and @($reply[0].rows | Where-Object { $_.label -eq 'Fresh fixture provider' }).Count -eq 1) 'T42 status returns refreshed providers'
+    $json = $reply[0] | ConvertTo-Json -Depth 20 -Compress
+    Assert-True (-not $json.Contains('sk-ds') -and -not $json.Contains('sk-glm') -and -not $json.Contains('sk-mm')) 'T42 provider status never exposes credentials'
+    Assert-True ([object]::ReferenceEquals($script:nativeSettings, $original) -and $reply[0].refreshToken) 'T42 session remains unchanged until UI accepts rows'
+    Complete-NativeUiMessage @{ type = 'codexAcceptRefresh'; sessionId = $original.Id; refreshToken = $reply[0].refreshToken }
+    Assert-True (-not [object]::ReferenceEquals($script:nativeSettings, $original) -and $script:nativeSettings.Id -eq $original.Id) 'T42 accepted refresh replaces session with matching id'
+    $freshRow = @($reply[0].rows | Where-Object { $_.label -eq 'Fresh fixture provider' })[0]
+    Assert-True ((Get-NativeSettingsKey $script:nativeSettings ([string]$freshRow.rowId)) -eq 'sk-ds') 'T42 accepted row id retains the correct credential association'
+    $active = $script:nativeSettings
+    $script:writeBlocked = $true; $script:writeBlockedReason = 'fixture blocked'
+    Complete-NativeUiMessage @{ type = 'codexStatus'; requestId = 43; sessionId = $active.Id; refreshRows = $false }
+    $editingReply = @($script:sentUi | Where-Object { $_.type -eq 'codexStatusResult' -and $_.requestId -eq 43 })
+    Assert-True ($editingReply.Count -eq 1 -and -not $editingReply[0].refreshToken -and [object]::ReferenceEquals($active, $script:nativeSettings)) 'T42 editing status does not change session'
+    Assert-True ($editingReply[0].writeBlocked -and $editingReply[0].writeBlockedReason -eq 'fixture blocked') 'T42 status returns write-block state'
+    $script:writeBlocked = $false; $script:writeBlockedReason = ''
+    Complete-NativeUiMessage @{ type = 'codexStatus'; requestId = 44; sessionId = $active.Id; refreshRows = $true }
+    $staleReply = @($script:sentUi | Where-Object { $_.type -eq 'codexStatusResult' -and $_.requestId -eq 44 })[0]
+    $replacement = New-NativeSettingsSession ([string]$display.CurrentProvider) '' '' 'missing'
+    $replacement.Id = $active.Id; $script:nativeSettings = $replacement
+    Complete-NativeUiMessage @{ type = 'codexAcceptRefresh'; sessionId = $active.Id; refreshToken = $staleReply.refreshToken }
+    Assert-True ([object]::ReferenceEquals($replacement, $script:nativeSettings)) 'T42 stale refresh cannot replace a newer session'
+
+    $script:openedPath = ''
+    function Start-Process($FilePath, $ArgumentList) { $script:openedPath = [string]$ArgumentList[0]; return $null }
+    $out = Join-Path (Join-Path $fx.Dir 'lite-gateway') 'gateway.out.log'
+    $err = Join-Path (Join-Path $fx.Dir 'lite-gateway') 'gateway.err.log'
+    Complete-NativeUiMessage @{ type = 'openCodexGatewayLog' }
+    Assert-True ((Test-Path -LiteralPath $out) -and $script:openedPath.Contains('gateway.out.log')) 'T42 missing output log is created and opened'
+    Write-Utf8 $err 'fixture error'
+    Complete-NativeUiMessage @{ type = 'openCodexGatewayLog' }
+    Assert-True ($script:openedPath.Contains('gateway.err.log')) 'T42 nonempty error log preferred when output is empty'
+    Write-Utf8 $out 'fixture output'
+    Complete-NativeUiMessage @{ type = 'openCodexGatewayLog' }
+    Assert-True ($script:openedPath.Contains('gateway.out.log')) 'T42 nonempty output log takes priority'
+
+    $created = $false; $mutex = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$created)
+    if (-not $created) { $mutex.Dispose(); throw 'T42 requires the tray to be stopped' }
+    try {
+        $savedPreference = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try {
+            $diagnostic = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tests\Verify-OfficialRestore.ps1') 2>&1 | Out-String
+            $testExit = $LASTEXITCODE
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tools\Restore-OfficialDefaults.ps1') -Silent | Out-Null
+            $restoreExit = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $savedPreference }
+        Assert-True ($testExit -ne 0 -and $diagnostic.Contains('Lite Gateway tray is running') -and $diagnostic.Contains('exit the tray')) 'T42 restore test provides clear mutex diagnostic'
+        Assert-True ($restoreExit -ne 0) 'T42 standalone restore refuses held mutex'
+    } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+    $workflow = [IO.File]::ReadAllText((Join-Path $projectRoot '.github\workflows\ci.yml'))
+    Assert-True ($workflow.Contains("'T42'") -and -not $workflow.Contains("'T38','T39'") -and -not $workflow.Contains("'T40','T41'")) 'T42 CI includes source-only case and excludes binary-dependent cases'
+}
+
 # ---------------------------------------------------------------- summary
 Write-Host "----------------------------------------"
 Write-Host ("PASS: " + $script:passCount + "   FAIL: " + $script:failCount)

@@ -1,4 +1,14 @@
 $ErrorActionPreference = 'Stop'
+$probeMutex = $null; $probeOwned = $false
+try {
+    $created = $false
+    $probeMutex = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$created)
+    if (-not $created) { throw 'Lite Gateway tray is running (Local\LiteGatewayForAIAgent held); exit the tray before running Verify-OfficialRestore.ps1.' }
+    $probeOwned = $true
+} finally {
+    if ($probeOwned) { $probeMutex.ReleaseMutex() }
+    if ($probeMutex) { $probeMutex.Dispose() }
+}
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\'
 $fixture = [IO.Path]::GetFullPath((Join-Path $tempRoot ('lg-restore-' + [Guid]::NewGuid().ToString('N'))))

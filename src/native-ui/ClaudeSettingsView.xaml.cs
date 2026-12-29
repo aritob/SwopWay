@@ -19,6 +19,7 @@ public sealed partial class ClaudeSettingsView : UserControl
         InitializeComponent();
         ModelList.ItemsSource = Models;
         Models.CollectionChanged += (_, _) => ModelCount.Text = $"{Models.Count} 个{(App.IsPreview ? "示例" : "")}模型";
+        if (App.IsPreview) ModelCount.Text = $"{Models.Count} 个示例模型";
         if (!App.IsPreview)
             InitializeLiveSettings();
     }
@@ -52,6 +53,7 @@ public sealed partial class ClaudeSettingsView : UserControl
     internal void VerifySelfTest()
     {
         Require(Models.Count == 3 && ModelList.Items.Count == 3, "three fixture models");
+        Require(Models.All(m => Uri.TryCreate(m.ApiBase, UriKind.Absolute, out var u) && u.Host.EndsWith(".example.test", StringComparison.Ordinal)), "fixture models use reserved domains");
         var create = new ModelEditorDialog(null);
         create.VerifyDefaults(null);
         var edit = new ModelEditorDialog(Models[0]);
@@ -77,6 +79,8 @@ public sealed partial class ClaudeSettingsView : UserControl
         liveLoaded = true;
         ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "api", ClaudeSummary = "网关运行中", ClaudeRunning = true, ClaudeCanControl = true });
         Require(GatewayStatus.Text == "网关运行中" && StatusHint.Text == "API接入" && RestartButton.IsEnabled, "Claude API online card");
+        Require(RefreshButton.IsEnabled && LogsButton.IsEnabled && AddModelButton.IsEnabled && ModelList.IsEnabled,
+            "Claude preview controls can be enabled with fixture models");
         ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "api", ClaudeSummary = "网关已停止", ClaudeCanControl = true });
         Require(GatewayStatus.Text == "网关已停止" && RestartButton.IsEnabled, "Claude API stopped card");
         ApplyHealthResult(new UiMessage { Ok = true, ClaudeMode = "official", ClaudeSummary = "Claude账号登录" });

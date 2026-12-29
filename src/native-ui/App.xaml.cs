@@ -101,17 +101,26 @@ public partial class App : Application
                 NotificationsEnabled = true,
                 AutoStartGateways = true,
                 Levels = ["low", "medium", "high"],
-                Rows = [new SettingsRow
-                {
-                    RowId = "preview-provider", Label = "示例提供商", Provider = "example",
-                    BaseUrl = "https://example.test/v1", Preset = "example-model", HasKey = true,
-                    Models = [new ModelEntry { Slug = "example-model", Display = "示例模型", Levels = ["low", "high"], Default = "high" }]
-                }]
+                Rows = CreateCodexPreviewRows()
             });
             if (Environment.GetCommandLineArgs().Contains("--preview-detail")) settings.OpenPreviewDetail();
         }
         settings.Activate();
     }
+
+    internal static List<SettingsRow> CreateCodexPreviewRows() =>
+    [
+        new SettingsRow { RowId = "preview-a", Label = "提供商 A", Provider = "provider-a",
+            BaseUrl = "https://provider-a.example.test/v1", Preset = "model-a1", HasKey = true,
+            Models = [new ModelEntry { Slug = "model-a1", Display = "模型 A1", Levels = ["low", "high"], Default = "high" },
+                      new ModelEntry { Slug = "model-a2", Display = "模型 A2", Levels = ["low"], Default = "low" }] },
+        new SettingsRow { RowId = "preview-b", Label = "提供商 B", Provider = "provider-b",
+            BaseUrl = "https://provider-b.example.test/v1", Preset = "model-b", HasKey = true,
+            Models = [new ModelEntry { Slug = "model-b", Display = "模型 B", Levels = ["low"], Default = "low" }] },
+        new SettingsRow { RowId = "preview-c", Label = "提供商 C", Provider = "provider-c",
+            BaseUrl = "https://provider-c.example.test/v1", Preset = "model-c", HasKey = true,
+            Models = [new ModelEntry { Slug = "model-c", Display = "模型 C", Levels = ["low"], Default = "low" }] }
+    ];
 
     private void HandleIncoming(UiMessage message)
     {
@@ -264,7 +273,7 @@ public partial class App : Application
         finally { app.claudePending.Remove(id); }
     }
 
-    public static async Task<UiMessage> RequestCodexStatusAsync()
+    public static async Task<UiMessage> RequestCodexStatusAsync(string sessionId = "", bool refreshRows = false)
     {
         App app = instance ?? throw new InvalidOperationException("应用未初始化。");
         if (IsPreview)
@@ -281,7 +290,7 @@ public partial class App : Application
         int id = ++app.codexStatusRequestId;
         var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         app.codexStatusPending[id] = completion;
-        app.bridge.Send(new UiMessage { Type = "codexStatus", RequestId = id });
+        app.bridge.Send(new UiMessage { Type = "codexStatus", RequestId = id, SessionId = sessionId, RefreshRows = refreshRows });
         try
         {
             if (await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(30))) != completion.Task)
@@ -289,6 +298,11 @@ public partial class App : Application
             return await completion.Task;
         }
         finally { app.codexStatusPending.Remove(id); }
+    }
+
+    public static void AcceptCodexRefresh(string sessionId, string refreshToken)
+    {
+        if (!IsPreview) instance?.bridge?.Send(new UiMessage { Type = "codexAcceptRefresh", SessionId = sessionId, RefreshToken = refreshToken });
     }
 
     public static async Task<UiMessage> ManageCodexAsync(string action)
@@ -540,6 +554,11 @@ public partial class App : Application
     {
         if (IsPreview) return;
         instance?.bridge?.Send(new UiMessage { Type = "openCodexLog" });
+    }
+
+    public static void OpenCodexGatewayLog()
+    {
+        instance?.bridge?.Send(new UiMessage { Type = "openCodexGatewayLog" });
     }
 
     private async Task HandleQuitAsync(UiMessage message)

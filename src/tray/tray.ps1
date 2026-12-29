@@ -4269,6 +4269,7 @@ $script:nativeUiRequest = 0
 $script:nativeShownRequest = 0
 $script:nativeUiTimer = $null
 $script:nativeSettings = $null
+$script:nativeRefreshCandidate = $null
 $script:exitPending = $false
 $script:exitRequestId = 0
 $script:exitAckDeadline = $null
@@ -4318,6 +4319,7 @@ function Stop-NativeUi {
     $script:nativeUiReady = $false
     $script:nativeMenuReady = $false
     $script:nativeSettings = $null
+    $script:nativeRefreshCandidate = $null
     if ($p) {
         try {
             if (-not $p.HasExited) {
@@ -4598,6 +4600,16 @@ function Invoke-NativeMenuCommand($msg) {
     Set-Model $label
 }
 
+function Get-CodexGatewayLogPath {
+    $codexDir = if ($script:codexRoot) { $script:codexRoot } else { Resolve-CodexRoot }
+    $dir = Join-Path $codexDir 'lite-gateway'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $out = Join-Path $dir 'gateway.out.log'; $err = Join-Path $dir 'gateway.err.log'
+    if (-not (Test-Path -LiteralPath $out)) { New-Item -ItemType File -Force -Path $out | Out-Null }
+    if ((Get-Item -LiteralPath $out).Length -eq 0 -and (Test-Path -LiteralPath $err -PathType Leaf) -and (Get-Item -LiteralPath $err).Length -gt 0) { return $err }
+    return $out
+}
+
 function Complete-NativeUiMessage($msg) {
     switch ([string]$msg.type) {
         "ready" {
@@ -4636,10 +4648,24 @@ function Complete-NativeUiMessage($msg) {
             try {
                 $displayState = Get-DisplayProviderState
                 $snapshot = Get-MenuSnapshot
+                $fresh = New-NativeSettingsSession ([string]$displayState.CurrentProvider) ([string]$displayState.PendingProvider) ([string]$displayState.PendingReason) ([string]$displayState.PendingStatus)
+                $token = ''; $sessionId = [string]$msg.sessionId
+                $script:nativeRefreshCandidate = $null
+                if ([bool]$msg.refreshRows -and $script:nativeSettings -and $sessionId -and (Test-StrEq $sessionId ([string]$script:nativeSettings.Id))) {
+                    $fresh.Id = $sessionId; $fresh.Payload.sessionId = $sessionId
+                    $token = [Guid]::NewGuid().ToString('N')
+                    $script:nativeRefreshCandidate = @{ Token = $token; Original = $script:nativeSettings; Session = $fresh }
+                }
                 $null = Send-NativeUi @{
                     type                = "codexStatusResult"
                     requestId           = $reqId
                     ok                  = $true
+                    sessionId           = $sessionId
+                    refreshToken        = $token
+                    rows                = @($fresh.Payload.rows)
+                    blockedReason       = [string]$fresh.Payload.blockedReason
+                    writeBlocked        = [bool]$script:writeBlocked
+                    writeBlockedReason  = [string]$script:writeBlockedReason
                     currentProvider     = [string]$displayState.CurrentProvider
                     pendingProvider     = [string]$displayState.PendingProvider
                     pendingReason       = [string]$displayState.PendingReason
@@ -4654,6 +4680,16 @@ function Complete-NativeUiMessage($msg) {
                     ok        = $false
                     message   = "读取 Codex 状态失败：" + $_.Exception.Message
                 }
+            }
+        }
+        "codexAcceptRefresh" {
+            $candidate = $script:nativeRefreshCandidate
+            $script:nativeRefreshCandidate = $null
+            if ($candidate -and $script:nativeSettings -and
+                [object]::ReferenceEquals($candidate.Original, $script:nativeSettings) -and
+                (Test-StrEq ([string]$msg.sessionId) ([string]$script:nativeSettings.Id)) -and
+                (Test-StrEq ([string]$msg.refreshToken) ([string]$candidate.Token))) {
+                $script:nativeSettings = $candidate.Session
             }
         }
         "openClaudeLog" {
@@ -4677,6 +4713,12 @@ function Complete-NativeUiMessage($msg) {
             } catch {
                 Write-TrayLog ('[ui] 打开 Codex 日志失败：' + $_.Exception.Message)
             }
+        }
+        "openCodexGatewayLog" {
+            try {
+                $logPath = Get-CodexGatewayLogPath
+                Start-Process -FilePath 'notepad.exe' -ArgumentList @('"' + $logPath + '"') | Out-Null
+            } catch { Write-TrayLog ('[ui] 打开 Codex 网关日志失败：' + $_.Exception.Message) }
         }
         "claudeManage" { Handle-ClaudeManageRequest $msg }
         "claudeSwitchMode" { Handle-ClaudeModeSwitchRequest $msg }
@@ -4910,11 +4952,11 @@ function Complete-NativeUiMessage($msg) {
         }
         "settingsCancel" {
             $s = $script:nativeSettings
-            if ($s -and (Test-StrEq ([string]$msg.sessionId) $s.Id)) { $script:nativeSettings = $null }
+            if ($s -and (Test-StrEq ([string]$msg.sessionId) $s.Id)) { $script:nativeSettings = $null; $script:nativeRefreshCandidate = $null }
         }
         "settingsClosed" {
             $s = $script:nativeSettings
-            if ($s -and (Test-StrEq ([string]$msg.sessionId) $s.Id)) { $script:nativeSettings = $null }
+            if ($s -and (Test-StrEq ([string]$msg.sessionId) $s.Id)) { $script:nativeSettings = $null; $script:nativeRefreshCandidate = $null }
         }
         "quitAcknowledged" {
             $ackId = 0
@@ -4978,6 +5020,7 @@ function Drain-NativeUi {
         $script:nativeUiReady = $false
         $script:nativeMenuReady = $false
         $script:nativeSettings = $null
+        $script:nativeRefreshCandidate = $null
         $script:exitPending = $false
         $script:exitRequestId = 0
         $script:exitAckDeadline = $null

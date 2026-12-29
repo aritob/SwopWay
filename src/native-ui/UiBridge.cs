@@ -93,6 +93,10 @@ public sealed class UiMessage
     public string PendingProvider { get; set; } = "";
     public string PendingReason { get; set; } = "";
     public string BlockedReason { get; set; } = "";
+    public bool WriteBlocked { get; set; }
+    public string WriteBlockedReason { get; set; } = "";
+    public bool RefreshRows { get; set; }
+    public string RefreshToken { get; set; } = "";
     public bool? StartupEnabled { get; set; }
     public string UiTheme { get; set; } = "";
     public bool? NotificationsEnabled { get; set; }

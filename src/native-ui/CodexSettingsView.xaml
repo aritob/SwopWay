@@ -119,6 +119,10 @@
                                     x:Name="ModeApiItem"
                                     Text="API接入"
                                     Click="OnSwitchModeApi" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="CodexGatewayLogMenuItem" Text="查看网关输出日志" Click="OnOpenCodexGatewayLog">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A5;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
