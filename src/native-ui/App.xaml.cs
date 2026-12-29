@@ -218,7 +218,9 @@ public partial class App : Application
     public static Task<UiMessage> RestoreOfficialAsync() => MaintenanceAsync("restoreOfficial");
     public static void OpenReleaseUrl(string url) { if (!IsPreview) instance?.bridge?.Send(new UiMessage { Type = "openUrl", Url = url }); }
 
-    public static async Task<UiMessage> SyncClaudeDesktopAsync()
+    internal const string OperationTimeoutMessage = "操作等待超时，正在刷新状态，请核对后重试。";
+
+    public static async Task<UiMessage> SyncClaudeDesktopAsync(string entryId, string fingerprint)
     {
         App app = instance ?? throw new InvalidOperationException("应用未初始化。");
         if (IsPreview) return new UiMessage { Ok = true, Message = "同步完成（预览）。" };
@@ -226,8 +228,8 @@ public partial class App : Application
         int id = ++app.claudeSyncRequestId;
         var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         app.claudeSyncPending[id] = completion;
-        app.bridge.Send(new UiMessage { Type = "claudeSyncDesktop", RequestId = id });
-        try { return await completion.Task; }
+        app.bridge.Send(new UiMessage { Type = "claudeSyncDesktop", RequestId = id, EntryId = entryId, PreviewFingerprint = fingerprint });
+        try { return await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(45))) == completion.Task ? await completion.Task : new UiMessage { Ok = false, Message = OperationTimeoutMessage }; }
         finally { app.claudeSyncPending.Remove(id); }
     }
 
@@ -418,7 +420,7 @@ public partial class App : Application
         var completion = new TaskCompletionSource<UiMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         app.claudeModePending[id] = completion;
         app.bridge.Send(new UiMessage { Type = "claudeSwitchMode", RequestId = id, ModeId = modeId });
-        try { return await completion.Task; }
+        try { return await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(45))) == completion.Task ? await completion.Task : new UiMessage { Ok = false, Message = OperationTimeoutMessage }; }
         finally { app.claudeModePending.Remove(id); }
     }
 
@@ -442,8 +444,8 @@ public partial class App : Application
         app.bridge.Send(new UiMessage { Type = "codexSwitchMode", RequestId = id, ModeId = modeId });
         try
         {
-            if (await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(30))) != completion.Task)
-                return new UiMessage { Ok = false, Message = "模式切换请求超时，请刷新状态。" };
+            if (await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(45))) != completion.Task)
+                return new UiMessage { Ok = false, Message = OperationTimeoutMessage };
             return await completion.Task;
         }
         finally { app.codexModePending.Remove(id); }

@@ -293,6 +293,30 @@ class UiBridgeTests(unittest.TestCase):
         self.assertNotIn("fixture-provider-one", json.dumps(reply))
         self.assertNotIn("fixture-pr", json.dumps(reply))
 
+    def test_provider_rejects_false_success_and_keeps_readable_errors(self):
+        client_type = httpx.Client
+        cases = [
+            (httpx.Response(200, json={"id": "test", "content": []}), True, "连接正常"),
+            (httpx.Response(200, json={"error": {"message": "model_not_found fixture-provider-one fixture-provider"}}), False, "model_not_found"),
+            (httpx.Response(200, text="<html>login</html>"), False, "网页内容"),
+            (httpx.Response(200, text="plain text"), False, "非 JSON"),
+            (httpx.Response(204), False, "空响应"),
+            (httpx.Response(200, text="x" * 70000), False, "非 JSON"),
+        ]
+        for response, success, expected in cases:
+            with self.subTest(expected=expected):
+                with patch.object(ui_bridge.httpx, "Client", side_effect=lambda **kwargs: client_type(
+                        transport=httpx.MockTransport(lambda _request: response), **kwargs)):
+                    reply = self.request("test_provider", alias="claude-one")
+                self.assertEqual(reply["data"]["success"], success)
+                self.assertIn(expected, reply["data"]["message"])
+                self.assertNotIn("fixture-provider", reply["data"]["message"])
+        safe = ui_bridge._redact_secret_detail("model_not_found key%2Fwith%2Bspecial Bearer leaked", "key/with+special")
+        self.assertIn("model_not_found", safe)
+        self.assertNotIn("key%2Fwith%2Bspecial", safe)
+        self.assertNotIn("leaked", safe)
+        self.assertEqual(ui_bridge._redact_secret_detail("model abc missing", "abc"), "[已隐藏]")
+
     def test_provider_error_classification_and_no_redirect(self):
         client_type = httpx.Client
         for code, expected in [(302, "重定向"), (401, "鉴权失败"), (403, "鉴权失败"),

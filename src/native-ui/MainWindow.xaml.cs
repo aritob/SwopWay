@@ -185,7 +185,7 @@ public sealed partial class MainWindow : Window
         else if (action == "homeSetUiPrefs") _ = App.SetUiPrefsAsync("dark", false, false);
         else if (action == "homeOpenDir") App.OpenDir("codex");
         else if (action == "homeCreateShortcut") _ = App.CreateShortcutAsync("desktop");
-        else if (action == "codexSwitchMode") _ = App.SwitchCodexModeAsync("api");
+        else if (action == "codexSwitchMode") _ = TestCodexModeSwitchAsync();
         else if (action == "claudeSwitchMode") _ = TestClaudeModeSwitchAsync();
         else if (action == "claudeSyncDesktop") _ = TestClaudeSyncAsync();
         else if (action == "codexTestProvider") _ = TestCodexProviderAsync();
@@ -212,12 +212,17 @@ public sealed partial class MainWindow : Window
     private async Task TestClaudeModeSwitchAsync()
     {
         UiMessage result = await App.SwitchClaudeModeAsync("api");
-        send(new UiMessage { Type = "uiTestEvent", Action = "claudeModeResult", Ok = result.Ok, ClaudeMode = result.ClaudeMode });
+        send(new UiMessage { Type = "uiTestEvent", Action = "claudeModeResult", Ok = result.Ok, ClaudeMode = result.ClaudeMode, Message = result.Message });
+    }
+    private async Task TestCodexModeSwitchAsync()
+    {
+        UiMessage result = await App.SwitchCodexModeAsync("api");
+        send(new UiMessage { Type = "uiTestEvent", Action = "codexModeResult", Ok = result.Ok, Message = result.Message });
     }
     private async Task TestClaudeSyncAsync()
     {
-        UiMessage result = await App.SyncClaudeDesktopAsync();
-        send(new UiMessage { Type = "uiTestEvent", Action = "claudeSyncDesktopResult", Ok = result.Ok });
+        UiMessage result = await App.SyncClaudeDesktopAsync("fixture-entry", new string('a', 64));
+        send(new UiMessage { Type = "uiTestEvent", Action = "claudeSyncDesktopResult", Ok = result.Ok, Message = result.Message });
     }
     private async Task TestCodexProviderAsync()
     {

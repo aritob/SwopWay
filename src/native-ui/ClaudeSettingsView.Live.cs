@@ -25,6 +25,8 @@ public sealed partial class ClaudeSettingsView
     private string claudeModeReason = "";
     private bool modeSwitchBusy;
     private string desktopSyncPreview = "";
+    private string desktopSyncEntryId = "";
+    private string desktopSyncFingerprint = "";
     private bool desktopSyncNeeded;
     private string desktopSyncReason = "";
 
@@ -305,7 +307,8 @@ public sealed partial class ClaudeSettingsView
             }
             Notify(string.IsNullOrEmpty(result.Message) ? (result.Ok ? "模式切换完成。" : "模式切换失败。") : result.Message,
                 result.Ok ? InfoBarSeverity.Informational : InfoBarSeverity.Error);
-            await RefreshDesktopSyncAsync();
+            if (result.Message == App.OperationTimeoutMessage) { _ = CheckLiveHealthAsync(); _ = RefreshDesktopSyncAsync(); }
+            else await RefreshDesktopSyncAsync();
         }
         catch (Exception exception) { Notify(exception.Message, InfoBarSeverity.Error); }
         finally { modeSwitchBusy = false; UpdateLiveAvailability(); }
@@ -407,6 +410,8 @@ public sealed partial class ClaudeSettingsView
     {
             bool outOfSync = data.TryGetProperty("status", out var status) && status.GetString() == "out_of_sync";
             desktopSyncNeeded = outOfSync;
+            desktopSyncEntryId = outOfSync && data.TryGetProperty("entry_id", out var entryId) ? entryId.GetString() ?? "" : "";
+            desktopSyncFingerprint = outOfSync && data.TryGetProperty("preview_fingerprint", out var fingerprint) ? fingerprint.GetString() ?? "" : "";
             desktopSyncReason = data.TryGetProperty("reason", out var reason) ? reason.GetString() ?? "" : "";
             DesktopSyncBar.IsOpen = outOfSync;
             DesktopSyncBar.Message = outOfSync && data.TryGetProperty("summary", out var summary) ? summary.GetString() ?? "" : "";
@@ -421,16 +426,17 @@ public sealed partial class ClaudeSettingsView
     {
         if (liveBusy || modeSwitchBusy) return;
         await RefreshDesktopSyncAsync();
-        if (!desktopSyncNeeded) { Notify(string.IsNullOrEmpty(desktopSyncReason) ? "Claude 桌面应用配置已是最新，无需同步。" : desktopSyncReason); return; }
+        if (!desktopSyncNeeded || string.IsNullOrEmpty(desktopSyncEntryId) || string.IsNullOrEmpty(desktopSyncFingerprint)) { Notify(string.IsNullOrEmpty(desktopSyncReason) ? "请刷新桌面配置预览后重试。" : desktopSyncReason); return; }
+        string entryId = desktopSyncEntryId, fingerprint = desktopSyncFingerprint;
         var confirm = Dialog("同步到 Claude 桌面应用", desktopSyncPreview + "\n\n将自动备份原条目并保留自定义字段；若 Claude 桌面应用正在运行将自动优雅重启。", "取消");
         confirm.PrimaryButtonText = "确认同步";
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
         SetLiveBusy(true, committing: true);
         try {
-            var result = await App.SyncClaudeDesktopAsync();
+            var result = await App.SyncClaudeDesktopAsync(entryId, fingerprint);
             Notify(result.Message, result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-            await RefreshDesktopSyncAsync();
-            await CheckLiveHealthAsync();
+            if (result.Message == App.OperationTimeoutMessage) { _ = RefreshDesktopSyncAsync(); _ = CheckLiveHealthAsync(); }
+            else { await RefreshDesktopSyncAsync(); await CheckLiveHealthAsync(); }
         } catch (Exception exception) { Notify(exception.Message, InfoBarSeverity.Error); }
         finally { SetLiveBusy(false); }
     }

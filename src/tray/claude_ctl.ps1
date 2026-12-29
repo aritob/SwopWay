@@ -810,13 +810,17 @@ function Handle-ClaudeSettingsRequest($msg) {
     }
 }
 
-function Invoke-ClaudeDesktopSync {
+function Invoke-ClaudeDesktopSync([string]$ExpectedEntryId = '', [string]$ExpectedFingerprint = '') {
     $args = @{}
     if ($script:claudeConfigLibraryDir) { $args.library_dir = [string]$script:claudeConfigLibraryDir }
     $request = @{ protocol = 1; action = 'get_desktop_sync'; args = $args } | ConvertTo-Json -Compress
     $probe = Invoke-ClaudeBridge $request $false
     if (-not $probe.Ok -or -not $probe.BridgeOk) { return @{ Ok = $false; Error = '无法检查桌面配置同步状态。'; Payload = [string]$probe.RawJson } }
     $state = ($probe.RawJson | ConvertFrom-Json).data
+    if (($ExpectedEntryId -and [string]$state.entry_id -cne $ExpectedEntryId) -or
+        ($ExpectedFingerprint -and [string]$state.preview_fingerprint -cne $ExpectedFingerprint)) {
+        return @{ Ok = $false; Error = '配置或目标桌面条目在确认后已变化，请刷新预览后重新同步。'; Payload = [string]$probe.RawJson }
+    }
     if ($state.status -eq 'in_sync') { return @{ Ok = $true; Message = 'Claude 桌面应用配置已是最新，无需同步。'; Payload = [string]$probe.RawJson } }
     if (-not $state.can_sync -or $state.status -ne 'out_of_sync') { return @{ Ok = $false; Error = [string]$state.reason; Payload = [string]$probe.RawJson } }
     $app = Get-ClaudeDesktopAppInfo
@@ -827,9 +831,12 @@ function Invoke-ClaudeDesktopSync {
         $stop = Stop-ClaudeDesktopGracefully $app $snapshot.Items
         if (-not $stop.Ok) { return @{ Ok = $false; Error = [string]$stop.Error } }
     }
-    $failure = ''; $bridge = $null
+    $failure = ''; $bridge = $null; $restartFailed = $false
     try {
-        $request = @{ protocol = 1; action = 'sync_desktop_entry'; args = $args } | ConvertTo-Json -Compress
+        $syncArgs = @{} + $args
+        if ($ExpectedEntryId) { $syncArgs.expected_entry_id = $ExpectedEntryId }
+        if ($ExpectedFingerprint) { $syncArgs.expected_fingerprint = $ExpectedFingerprint }
+        $request = @{ protocol = 1; action = 'sync_desktop_entry'; args = $syncArgs } | ConvertTo-Json -Compress
         $bridge = Invoke-ClaudeBridge $request $true
         if (-not $bridge.Ok -or -not $bridge.BridgeOk) {
             try { $failure = [string](($bridge.RawJson | ConvertFrom-Json).error.message) } catch { }
@@ -839,11 +846,17 @@ function Invoke-ClaudeDesktopSync {
     finally {
         if ($running) {
             $restart = Start-ClaudeDesktop $app
-            if (-not $restart.Ok) { $failure = (($failure + ' ' + [string]$restart.Error).Trim()) }
+            if (-not $restart.Ok) { $restartFailed = $true }
         }
     }
     $latest = Invoke-ClaudeBridge (@{ protocol = 1; action = 'get_desktop_sync'; args = $args } | ConvertTo-Json -Compress) $false
-    return @{ Ok = (-not $failure); Error = $failure; Message = 'Claude 桌面应用配置同步完成。'; Payload = [string]$latest.RawJson }
+    if ($failure) { return @{ Ok = $false; Error = $failure; Payload = [string]$latest.RawJson } }
+    if ($restartFailed) { return @{ Ok = $false; Error = '配置已写入，但 Claude 桌面应用未能自动启动，请手动打开。'; Payload = [string]$latest.RawJson } }
+    $latestState = ''
+    try { if ($latest.Ok -and $latest.BridgeOk) { $latestState = [string](($latest.RawJson | ConvertFrom-Json).data.status) } } catch { }
+    if ($latestState -eq 'in_sync') { return @{ Ok = $true; Message = 'Claude 桌面应用配置已确认同步。'; Payload = [string]$latest.RawJson } }
+    if ($latestState -eq 'out_of_sync') { return @{ Ok = $false; Error = '配置已写入，但复查仍有差异，请刷新核对。'; Payload = [string]$latest.RawJson } }
+    return @{ Ok = $false; Error = '配置已写入，但无法确认最终同步状态，请刷新核对。'; Payload = [string]$latest.RawJson }
 }
 
 function Handle-ClaudeDesktopSyncRequest($msg) {
@@ -851,12 +864,15 @@ function Handle-ClaudeDesktopSyncRequest($msg) {
     if ($script:claudeJob -or $script:exitPending -or $script:maintenanceRestoreBusy) {
         $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = $requestId; ok = $false; message = 'Claude Code 操作进行中，请稍候。' }; return
     }
+    if (-not [string]$msg.entryId -or [string]$msg.previewFingerprint -notmatch '^[0-9a-f]{64}$') {
+        $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = $requestId; ok = $false; message = '请刷新预览后重新同步。' }; return
+    }
     $worker = @'
-param($box)
-try { Initialize-WorkerTestHooks; $box.Result = Invoke-ClaudeDesktopSync } catch { $box.Error = '同步失败，请检查配置。' } finally { $box.Done = $true }
+param($box, $entryId, $fingerprint)
+try { Initialize-WorkerTestHooks; $box.Result = Invoke-ClaudeDesktopSync $entryId $fingerprint } catch { $box.Error = '同步失败，请检查配置。' } finally { $box.Done = $true }
 '@
     try {
-        $job = New-WorkerJob $worker @()
+        $job = New-WorkerJob $worker @([string]$msg.entryId, [string]$msg.previewFingerprint)
         $job.Action = 'syncDesktop'; $job.RequestId = $requestId; $job.Reply = $true
         $script:claudeJob = $job
     } catch { $null = Send-NativeUi @{ type = 'claudeSyncDesktopResult'; requestId = $requestId; ok = $false; message = '无法启动同步操作。' } }

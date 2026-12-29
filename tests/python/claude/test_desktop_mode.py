@@ -83,6 +83,58 @@ class DesktopModeTests(unittest.TestCase):
         self.assertNotIn("fixture-master-secret", json.dumps(result))
         self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "in_sync")
 
+    def test_preview_fingerprint_rejects_changes_and_rotates_only_own_backups(self):
+        self.entry(applied="existing")
+        entry = self.library / "existing.json"
+        backups = self.root / "backup"
+        backups.mkdir()
+        unrelated = backups / "existing.user.json.bak"
+        unrelated.write_text("keep", encoding="utf-8")
+        observed_backups = []
+        for _ in range(5):
+            doc = json.loads(entry.read_text(encoding="utf-8"))
+            doc["inferenceGatewayApiKey"] = "old-key"
+            entry.write_text(json.dumps(doc), encoding="utf-8")
+            preview = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
+            self.assertRegex(preview["preview_fingerprint"], r"^[0-9a-f]{64}$")
+            original = entry.read_bytes()
+            with self.assertRaises(desktop_mode.DesktopModeError):
+                desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=backups,
+                    check_policy=False, expected_entry_id="other", expected_fingerprint=preview["preview_fingerprint"])
+            self.assertEqual(entry.read_bytes(), original)
+            with self.assertRaises(desktop_mode.DesktopModeError):
+                desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=backups,
+                    check_policy=False, expected_entry_id="existing", expected_fingerprint="0" * 64)
+            self.assertEqual(entry.read_bytes(), original)
+            result = desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=backups,
+                check_policy=False, expected_entry_id="existing", expected_fingerprint=preview["preview_fingerprint"])
+            observed_backups.append(Path(result["backup_path"]).name)
+        self.assertEqual(len(list(backups.glob("existing.*.json.bak"))), 4)
+        self.assertEqual({p.name for p in backups.glob("existing.*.json.bak")} - {unrelated.name}, set(observed_backups[-3:]))
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+
+    def test_preview_rejects_switched_entry_without_writing(self):
+        self.entry(applied="existing")
+        preview = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
+        self.entry(name="other", applied="other")
+        paths = [self.library / "existing.json", self.library / "other.json", self.library / "_meta.json"]
+        before = [p.read_bytes() for p in paths]
+        with self.assertRaises(desktop_mode.DesktopModeError):
+            desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backup",
+                check_policy=False, expected_entry_id="existing", expected_fingerprint=preview["preview_fingerprint"])
+        self.assertEqual([p.read_bytes() for p in paths], before)
+
+    def test_preview_fingerprint_rejects_changed_models(self):
+        self.entry(applied="existing")
+        preview = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
+        before = (self.library / "existing.json").read_bytes()
+        text = self.config.read_text(encoding="utf-8")
+        self.config.write_text(text.replace("claude-haiku-4-5", "claude-haiku-9-9"), encoding="utf-8")
+        with self.assertRaises(desktop_mode.DesktopModeError):
+            desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backup",
+                check_policy=False, expected_entry_id="existing", expected_fingerprint=preview["preview_fingerprint"])
+        self.assertEqual((self.library / "existing.json").read_bytes(), before)
+
     def test_sync_rejects_other_port(self):
         self.config.write_text(self.config.read_text(encoding="utf-8").replace("port: 4100", "port: 4101"), encoding="utf-8")
         self.entry(base="http://127.0.0.1:4100", applied="existing")
@@ -156,22 +208,20 @@ class DesktopModeTests(unittest.TestCase):
         self.secrets.unlink()
         self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "uninitialized")
         write_dpapi_store(self.secrets, {"master_key": "fixture-master-secret", "providers": {}, "provider_endpoints": {}})
-        original_reader = desktop_mode._read_object
-        calls = 0
+        original_reader = desktop_mode._read_meta_bytes
         def racing_reader(path):
-            nonlocal calls
-            calls += 1
-            if calls == 3:
-                raise ValueError("fixture corrupt")
+            if path.name == "existing.json":
+                return b"{invalid"
             return original_reader(path)
-        with patch.object(desktop_mode, "_read_object", side_effect=racing_reader):
+        with patch.object(desktop_mode, "_read_meta_bytes", side_effect=racing_reader):
             self.assertEqual(desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)["status"], "corrupt")
 
     def test_sync_redacts_master_even_when_it_appears_in_entry_id(self):
         self.entry(name="fixture-master-secret", applied="fixture-master-secret")
         status = desktop_mode.inspect_desktop_sync(self.config, library_dir=self.library, check_policy=False)
         self.assertNotIn("fixture-master-secret", json.dumps(status))
-        result = desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backup", check_policy=False)
+        result = desktop_mode.sync_desktop_entry(self.config, library_dir=self.library, backup_dir=self.root / "backup", check_policy=False,
+            expected_entry_id=status["entry_id"], expected_fingerprint=status["preview_fingerprint"])
         self.assertTrue(result["synced"])
         self.assertNotIn("fixture-master-secret", json.dumps(result))
 

@@ -6,7 +6,9 @@ explicit synchronization. This module never returns credentials to the bridge.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -179,6 +181,26 @@ def default_desktop_backup_dir() -> Path:
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "backups" / "claude-3p"
 
 
+def _compute_sync_fingerprint(entry_id: str, meta_bytes: bytes | None, entry_bytes: bytes,
+                              config_version: str, master_mismatch: bool, target_models: list[str]) -> str:
+    digest = hashlib.sha256()
+    for value in (entry_id.encode(), meta_bytes or b"", entry_bytes, config_version.encode(),
+                  json.dumps([master_mismatch, target_models], ensure_ascii=False).encode()):
+        digest.update(len(value).to_bytes(8, "big"))
+        digest.update(value)
+    return digest.hexdigest()
+
+
+def _prune_entry_backups(backup_dir: Path, entry_id: str, keep: int = 3) -> None:
+    # Match literal entry IDs, never glob metacharacters supplied by a user.
+    pattern = re.compile(re.escape(entry_id) + r"\.\d{8}T\d{12}\.[0-9a-f]{32}\.json\.bak\Z")
+    backups = sorted((p for p in backup_dir.iterdir() if p.is_file() and pattern.fullmatch(p.name)
+                      and not p.is_symlink()),
+                     key=lambda p: p.name, reverse=True)
+    for path in backups[keep:]:
+        path.unlink()
+
+
 def inspect_desktop_sync(config_path: Path, *, library_dir: Path | None = None,
                          check_policy: bool = True) -> dict[str, Any]:
     library = Path(library_dir) if library_dir is not None else default_config_library_dir()
@@ -196,8 +218,13 @@ def inspect_desktop_sync(config_path: Path, *, library_dir: Path | None = None,
     except Exception:
         return {"status": "uninitialized", "can_sync": False, "reason": INITIALIZE_REASON}
     try:
-        entry = _read_object(_entry_path(library, entry_id))
-    except (OSError, ValueError, UnicodeError, TypeError):
+        entry_bytes = _read_meta_bytes(_entry_path(library, entry_id))
+        if entry_bytes is None:
+            raise ValueError("missing entry")
+        entry = json.loads(entry_bytes.decode("utf-8-sig"))
+        if not isinstance(entry, dict):
+            raise ValueError("not an object")
+    except (OSError, ValueError, UnicodeError, TypeError, DesktopModeError):
         return {"status": "corrupt", "can_sync": False, "reason": CORRUPT_REASON}
     models = entry.get("inferenceModels")
     existing = [m["name"] for m in models if isinstance(m, dict) and isinstance(m.get("name"), str)] if isinstance(models, list) else []
@@ -211,7 +238,11 @@ def inspect_desktop_sync(config_path: Path, *, library_dir: Path | None = None,
     if added: parts.append(f"新增 {len(added)} 个模型")
     if removed: parts.append(f"移除 {len(removed)} 个模型")
     if reordered: parts.append("模型顺序已调整")
+    fingerprint = _compute_sync_fingerprint(entry_id, _read_meta_bytes(library / "_meta.json"),
+                                            entry_bytes,
+                                            store.version, mismatch, target) if parts else ""
     return {"status": "out_of_sync" if parts else "in_sync", "can_sync": True, "entry_id": entry_id.replace(master, "[已隐藏]"),
+            "preview_fingerprint": fingerprint,
             "master_key_mismatch": mismatch, "models_added": [m.replace(master, "[已隐藏]") for m in added],
             "models_removed": [m.replace(master, "[已隐藏]") for m in removed],
             "models_reordered": reordered, "summary": "；".join(parts) if parts else "已与当前网关配置同步"}
@@ -238,7 +269,8 @@ def merge_local_gateway_entry(existing_doc: dict[str, Any], config: GatewayConfi
 
 
 def sync_desktop_entry(config_path: Path, *, library_dir: Path | None = None,
-                       backup_dir: Path | None = None, check_policy: bool = True) -> dict[str, Any]:
+                       backup_dir: Path | None = None, check_policy: bool = True,
+                       expected_entry_id: str | None = None, expected_fingerprint: str | None = None) -> dict[str, Any]:
     library = Path(library_dir) if library_dir is not None else default_config_library_dir()
     meta_path = library / "_meta.json"
     original_meta = _read_meta_bytes(meta_path)
@@ -248,12 +280,24 @@ def sync_desktop_entry(config_path: Path, *, library_dir: Path | None = None,
     original_entry = _read_meta_bytes(entry_path) if entry_path is not None else None
     status = inspect_desktop_sync(config_path, library_dir=library, check_policy=check_policy)
     current = inspect_desktop_mode(config_path, library_dir=library, check_policy=check_policy)
+    # The public ID may be redacted when it contains a credential.  Compare
+    # the same safe representation shown in the preview; the fingerprint
+    # independently binds the original ID and entry bytes.
+    if ((expected_entry_id is not None and status.get("entry_id") != expected_entry_id) or
+            (expected_fingerprint is not None and status.get("preview_fingerprint") != expected_fingerprint)):
+        raise DesktopModeError("配置或目标桌面条目在确认后已变化，请刷新预览后重新同步。")
     if not status.get("can_sync") or status.get("status") not in ("in_sync", "out_of_sync") or current.get("managed_entry_id") != entry_id:
         raise DesktopModeError(status.get("reason") or "Claude 桌面版配置已变化，请刷新后重试。")
     if status["status"] == "in_sync":
         return {"synced": False, "changed": False, "entry_id": status["entry_id"], "message": "Claude 桌面应用配置已是最新，无需同步。"}
     store = snapshot(config_path, readonly=True)
     master = validate_master_key(store.payload.get("master_key"))
+    if expected_fingerprint is not None:
+        entry_doc = json.loads(original_entry.decode("utf-8-sig"))
+        fingerprint = _compute_sync_fingerprint(entry_id, original_meta, original_entry, store.version,
+                    entry_doc.get("inferenceGatewayApiKey") != master, list(store.config.models))
+        if fingerprint != expected_fingerprint:
+            raise DesktopModeError("配置或目标桌面条目在确认后已变化，请刷新预览后重新同步。")
     merged = merge_local_gateway_entry(json.loads(original_entry.decode("utf-8-sig")), store.config, master)
     _verify_meta_unchanged(meta_path, original_meta)
     if _read_meta_bytes(entry_path) != original_entry:
@@ -267,6 +311,7 @@ def sync_desktop_entry(config_path: Path, *, library_dir: Path | None = None,
     backup = backups / f"{entry_id}.{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}.{uuid.uuid4().hex}.json.bak"
     with backup.open("xb") as handle:
         handle.write(original_entry)
+    _prune_entry_backups(backups, entry_id)
     _verify_meta_unchanged(meta_path, original_meta)
     if _read_meta_bytes(entry_path) != original_entry:
         raise DesktopModeError("Claude 桌面版配置已变化，请刷新后重试。")

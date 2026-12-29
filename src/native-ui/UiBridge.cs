@@ -73,6 +73,8 @@ public sealed class UiMessage
     public string Provider { get; set; } = "";
     public string ProviderId { get; set; } = "";
     public string ModelName { get; set; } = "";
+    public string EntryId { get; set; } = "";
+    public string PreviewFingerprint { get; set; } = "";
     public string Label { get; set; } = "";
     public string Text { get; set; } = "";
     public string Url { get; set; } = "";

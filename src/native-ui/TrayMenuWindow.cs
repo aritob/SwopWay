@@ -456,22 +456,23 @@ public sealed class TrayMenuWindow : Window
         bool codexPending = !string.IsNullOrEmpty(message.PendingProvider) ||
             (!string.IsNullOrEmpty(message.PendingReason) && message.PendingReason.Contains("待"));
         bool codexIsApi = message.CurrentProvider == "lite_gateway";
+        bool codexResidual = !codexPending && message.CurrentProvider == "openai" && message.GatewayOnline;
         string codexState = codexPending ? "状态待确认"
             : codexIsApi && message.GatewayOnline ? "网关运行中"
             : codexIsApi ? "网关已停止"
-            : "ChatGPT账号登录";
+            : codexResidual ? "账号登录，网关仍在运行" : "ChatGPT账号登录";
         codexMenu.Items.Add(new MenuFlyoutItem { Text = "状态：" + codexState, IsEnabled = false });
         bool codexRunning = codexIsApi && message.GatewayOnline;
         var codexAction = new MenuFlyoutItem
         {
-            Text = codexRunning ? "重启网关" : "启动网关",
-            IsEnabled = codexIsApi && !codexPending
+            Text = codexResidual ? "停止网关" : codexRunning ? "重启网关" : "启动网关",
+            IsEnabled = (codexIsApi || codexResidual) && !codexPending
         };
         codexAction.Click += (_, _) => onCommand(flyout, new UiMessage
         {
             Type = "menuCommand",
             RequestId = requestId,
-            Action = codexRunning ? "codexRestart" : "codexStart"
+            Action = codexResidual ? "codexStop" : codexRunning ? "codexRestart" : "codexStart"
         });
         codexMenu.Items.Add(codexAction);
 
@@ -615,6 +616,11 @@ public sealed class TrayMenuWindow : Window
             claudeResidual.Items.All(i => i is not ToggleMenuFlyoutItem) && claudeResidual.Items[2] is MenuFlyoutSeparator &&
             residualModes is not null && ReferenceEquals(claudeResidual.Items[3], residualModes) && residualModes.Items.Count == 2,
             "Claude tray exposes residual gateway stop and preserves mode submenu");
+        residual.CurrentProvider = "openai"; residual.GatewayOnline = true; residual.Modes = modes;
+        BuildMenuCore(residual, 5, (_, _) => { }, () => { }, out _, out var codexResidualMenu, out _, out _);
+        ClaudeSettingsView.Require(((MenuFlyoutItem)codexResidualMenu.Items[0]).Text == "状态：账号登录，网关仍在运行" &&
+            ((MenuFlyoutItem)codexResidualMenu.Items[1]).Text == "停止网关" && codexResidualMenu.Items[1].IsEnabled,
+            "Codex tray exposes residual gateway stop");
     }
 
     [DllImport("user32.dll")]

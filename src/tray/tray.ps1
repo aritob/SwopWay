@@ -710,34 +710,19 @@ function Stop-Codex($ApprovedSnapshot = $null) {
                 $cur = & $classify (& $getProcs)
                 if ($cur.Unverified) { throw "CLIENT_UNVERIFIED" }
                 if ($cur.HasNew) { throw "CLIENT_REPLACED" }
-                $aliveWins = @($cur.Approved | Where-Object { try { $_.MainWindowHandle -ne 0 } catch { $false } })
-                if ($aliveWins.Count -eq 0) { break }
+                if ($cur.Approved.Count -eq 0) { break }
             }
         } else {
-            Write-TrayLog ("[warn] " + $script:procName + " 没有主窗口可关，直接结束进程")
+            Write-TrayLog ("[warn] " + $script:procName + " 没有主窗口可温和关闭，取消切换")
+            throw "CLIENT_TIMEOUT"
         }
 
         $leftInfo = & $classify (& $getProcs)
         if ($leftInfo.Unverified) { throw "CLIENT_UNVERIFIED" }
         if ($leftInfo.HasNew) { throw "CLIENT_REPLACED" }
         if ($leftInfo.Approved.Count -gt 0) {
-            $toKill = New-Object System.Collections.ArrayList
-            foreach ($p in @($leftInfo.Approved)) {
-                $ticks = Get-ProcessStartTicksSafe $p
-                if ([string]::IsNullOrWhiteSpace($ticks)) { throw "CLIENT_UNVERIFIED" }
-                if (-not (Test-ClientProcessInSnapshot $ApprovedSnapshot ([int]$p.Id) $ticks)) { throw "CLIENT_REPLACED" }
-                [void]$toKill.Add($p)
-            }
-            if ($toKill.Count -gt 0) {
-                Write-TrayLog ("[warn] 温和关闭超时，强杀 " + $toKill.Count + " 个进程")
-                foreach ($p in @($toKill)) {
-                    $ticks = Get-ProcessStartTicksSafe $p
-                    if ([string]::IsNullOrWhiteSpace($ticks)) { throw "CLIENT_UNVERIFIED" }
-                    if (-not (Test-ClientProcessInSnapshot $ApprovedSnapshot ([int]$p.Id) $ticks)) { throw "CLIENT_REPLACED" }
-                    Stop-CodexProcessInstance $p
-                }
-                Start-Sleep -Milliseconds 1500
-            }
+            Write-TrayLog '[warn] Codex 温和关闭超时，取消切换并保留进程。'
+            throw "CLIENT_TIMEOUT"
         }
         $afterInfo = & $classify (& $getProcs)
         if ($afterInfo.Unverified) { throw "CLIENT_UNVERIFIED" }
@@ -2346,6 +2331,9 @@ function Convert-RestartClientException($origErr, [string]$label, [string]$provi
     if ($errText -eq "CLIENT_UNVERIFIED") {
         return (New-SwitchStopResult "Blocked" "ClientChanged" $label $provider $targetModel "无法确认客户端进程状态，已中止切换，请重新选择")
     }
+    if ($errText -eq "CLIENT_TIMEOUT") {
+        return (New-SwitchStopResult "Blocked" "ClientTimeout" $label $provider $targetModel "Codex 客户端未在 12 秒内关闭，已取消切换。请先手动关闭 Codex 客户端后重试。")
+    }
     return $null
 }
 
@@ -2818,8 +2806,10 @@ function Invoke-SwitchToOfficialMode {
     $managedSnap0 = Get-FileSnapshot (Get-LiteGatewayManagedPath)
     if (Test-StrEq $newCfg $text) {
         # 已是官方模式：只尝试释放网关（有在途请求时保留）
-        try { $null = Stop-LiteGatewayService } catch { }
-        return (New-ModeSwitchResult "AlreadyCurrent" "AlreadyCurrent" $label "openai" $target "")
+        $stopWarning = ''
+        try { $stop = Stop-LiteGatewayService; if (-not $stop.Ok) { $stopWarning = '已切换为 ChatGPT账号登录，但本地网关仍在处理请求或未能停止，稍后可在界面点击「停止网关」。' } } catch { $stopWarning = '已切换为 ChatGPT账号登录，但本地网关未能停止，稍后可在界面点击「停止网关」。' }
+        if ($stopWarning) { Write-TrayLog ('[codex] ' + $stopWarning) }
+        return (New-ModeSwitchResult "AlreadyCurrent" "AlreadyCurrent" $label "openai" $target $stopWarning)
     }
 
     $execInit = New-RestartExecutionSnapshot $label "openai" $target $cfgSnap (Get-LiteGatewayModeOfficialId)
@@ -2893,7 +2883,9 @@ function Invoke-SwitchToOfficialMode {
         }
         $postRes = Complete-RestartPostCommit $execution $label "openai" $target $didStop $closeSeconds "ModeOfficial" $false
         if ([string]$postRes.Outcome -ne "Pending") {
-            try { $null = Stop-LiteGatewayService } catch { }
+            $stopWarning = ''
+            try { $stop = Stop-LiteGatewayService; if (-not $stop.Ok) { $stopWarning = '已切换为 ChatGPT账号登录，但本地网关仍在处理请求或未能停止，稍后可在界面点击「停止网关」。' } } catch { $stopWarning = '已切换为 ChatGPT账号登录，但本地网关未能停止，稍后可在界面点击「停止网关」。' }
+            if ($stopWarning) { $postRes.Reason = (([string]$postRes.Reason + ' ' + $stopWarning).Trim()); Write-TrayLog ('[codex] ' + $stopWarning) }
         }
         return $postRes
     } catch {
@@ -3594,6 +3586,7 @@ function Complete-SwitchJob {
         if ($outName -eq "Applied") { $switchMsg = "已切换到 " + $dispLabel }
         elseif ($outName -eq "AlreadyCurrent") { $switchMsg = if ([bool]$r.Recovered) { "已恢复本机网关（" + $dispLabel + "）" } else { $dispLabel + " 已经是当前提供商" } }
         else { $switchMsg = [string]$r.Reason }
+        if ($switchOk -and [string]$r.Reason) { $switchMsg = ($switchMsg + '。' + [string]$r.Reason) }
     }
     Finish-SwitchUi $switchOk $switchMsg
     return $true
@@ -3981,7 +3974,13 @@ function Get-MenuSnapshot {
     $modeNow = Get-LiteGatewayCurrentModeFromText $cfgText
     $gatewayOnline = $false
     $gatewayStatusReason = ""
-    if ($modeNow -eq (Get-LiteGatewayModeApiId)) {
+    if ($modeNow -eq (Get-LiteGatewayModeOfficialId)) {
+        try {
+            $ownMenu = Test-LiteGatewayOwnership
+            $gatewayOnline = $ownMenu.State -in @('Owned', 'GenerationMismatch', 'Preflight')
+            if (-not $gatewayOnline -and $ownMenu.State -eq 'UnknownOrOccupied') { $gatewayStatusReason = [string]$ownMenu.Reason }
+        } catch { $gatewayStatusReason = '网关身份无法核验' }
+    } elseif ($modeNow -eq (Get-LiteGatewayModeApiId)) {
         try {
             $ownMenu = Test-LiteGatewayOwnership
             if ($ownMenu.State -eq "Owned") {
@@ -4159,15 +4158,17 @@ function Build-Menu {
         $codexStateText = if ($codexPending) { '状态待确认' }
                           elseif ($codexIsApi -and [bool]$snapshot.GatewayOnline) { '网关运行中' }
                           elseif ($codexIsApi) { '网关已停止' }
+                          elseif ([bool]$snapshot.GatewayOnline) { '账号登录，网关仍在运行' }
                           else { 'ChatGPT账号登录' }
         $codexStateItem = New-Object System.Windows.Forms.ToolStripMenuItem ('状态：' + $codexStateText)
         $codexStateItem.Enabled = $false
         [void]$codexMenu.DropDownItems.Add($codexStateItem)
         $codexRunning = $codexIsApi -and [bool]$snapshot.GatewayOnline
-        $codexActionLabel = if ($codexRunning) { '重启网关' } else { '启动网关' }
-        $codexActionName = if ($codexRunning) { 'restart' } else { 'start' }
+        $codexResidual = -not $codexIsApi -and [bool]$snapshot.GatewayOnline
+        $codexActionLabel = if ($codexResidual) { '停止网关' } elseif ($codexRunning) { '重启网关' } else { '启动网关' }
+        $codexActionName = if ($codexResidual) { 'stop' } elseif ($codexRunning) { 'restart' } else { 'start' }
         $codexAction = New-Object System.Windows.Forms.ToolStripMenuItem $codexActionLabel
-        $codexAction.Enabled = $codexIsApi -and -not $codexPending
+        $codexAction.Enabled = ($codexIsApi -or $codexResidual) -and -not $codexPending
         $codexAction.Add_Click({ Handle-CodexManageRequest @{ action = $codexActionName; requestId = 0 } }.GetNewClosure())
         [void]$codexMenu.DropDownItems.Add($codexAction)
         if ($snapshot.HasModes -or $snapshot.HasProviders) {
@@ -4556,9 +4557,9 @@ function Invoke-NativeMenuCommand($msg) {
         Handle-ClaudeModeSwitchRequest @{ requestId = 0; modeId = $modeId }
         return
     }
-    if ($action -eq 'codexStart' -or $action -eq 'codexRestart') {
+    if ($action -in @('codexStart', 'codexRestart', 'codexStop')) {
         $script:nativeShownRequest = 0
-        $operation = if ($action -eq 'codexStart') { 'start' } else { 'restart' }
+        $operation = if ($action -eq 'codexStart') { 'start' } elseif ($action -eq 'codexStop') { 'stop' } else { 'restart' }
         Handle-CodexManageRequest @{ action = $operation; requestId = 0 }
         return
     }

@@ -190,6 +190,17 @@ public sealed partial class HomeView : UserControl
             ToolTipService.SetToolTip(CodexManageButton, codexGatewayOnline ? "重启 Codex 本地网关" : "启动 Codex 本地网关");
             return;
         }
+        if (codexCurrentProvider == "openai" && codexGatewayOnline)
+        {
+            CodexWarningIcon.Visibility = Visibility.Visible;
+            CodexStatusText.Text = "账号登录，网关仍在运行";
+            CodexStatusHint.Text = "残留本地网关";
+            CodexAddressText.Text = "127.0.0.1:4200 · 仅限本机访问";
+            CodexManageButton.Content = "停止网关";
+            CodexManageButton.IsEnabled = !codexBusy;
+            ToolTipService.SetToolTip(CodexManageButton, "停止 Codex 本地网关");
+            return;
+        }
         CodexHealthyIcon.Visibility = Visibility.Visible;
         CodexStatusText.Text = "ChatGPT账号登录";
         CodexStatusHint.Text = "";
@@ -241,7 +252,7 @@ public sealed partial class HomeView : UserControl
         if (codexBusy) return;
         codexBusy = true;
         CodexManageButton.IsEnabled = false;
-        string action = codexGatewayOnline ? "restart" : "start";
+        string action = codexCurrentProvider == "openai" && codexGatewayOnline ? "stop" : codexGatewayOnline ? "restart" : "start";
         try
         {
             UiMessage result = await App.ManageCodexAsync(action);
@@ -500,6 +511,9 @@ public sealed partial class HomeView : UserControl
             !(CodexStatusText?.Text ?? "").Contains("模式") &&
             (CodexManageButton?.IsEnabled == false),
             "home disables Codex manage in official mode without redundant parenthetical");
+        ApplyCodexState(new UiMessage { CurrentProvider = "openai", GatewayOnline = true });
+        ClaudeSettingsView.Require(CodexWarningIcon?.Visibility == Visibility.Visible && CodexStatusText?.Text == "账号登录，网关仍在运行" &&
+            CodexManageButton?.IsEnabled == true && Equals(CodexManageButton?.Content, "停止网关"), "home exposes Codex residual stop");
         ApplyCodexState(new UiMessage { PendingProvider = "lite_gateway", PendingReason = "待确认" });
         ClaudeSettingsView.Require((CodexStatusText?.Text ?? "") == "状态待确认" &&
             (CodexManageButton?.IsEnabled == false),

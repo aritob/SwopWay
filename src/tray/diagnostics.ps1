@@ -155,7 +155,15 @@ function Invoke-LiteGatewayRestoreOfficial {
                     if ($stop.Ok) { $codexSummary = 'Codex 已恢复账号登录。' }
                     else { $ok = $false; $codexSummary = 'Codex 配置已恢复，但网关未能停止。' }
                 } else { $ok = $false; $codexSummary = 'Codex 恢复未完成或状态待确认。' }
-            } elseif ($mode -eq (Get-LiteGatewayModeOfficialId)) { $codexSummary = 'Codex 已为账号登录，无需恢复。' }
+            } elseif ($mode -eq (Get-LiteGatewayModeOfficialId)) {
+                $ownership = Test-LiteGatewayOwnership
+                if ($ownership.State -in @('Owned', 'GenerationMismatch', 'Preflight')) {
+                    $stop = Stop-LiteGatewayService
+                    if ($stop.Ok) { $codexSummary = 'Codex 已为账号登录，残留网关已停止。' }
+                    else { $ok = $false; $codexSummary = 'Codex 残留网关未能停止：' + [string]$stop.Error }
+                } elseif ($ownership.State -eq 'NotRunning') { $codexSummary = 'Codex 已为账号登录，无需恢复。' }
+                else { $ok = $false; $codexSummary = 'Codex 网关身份无法核验，已保留现场。' }
+            }
             else { $codexSummary = 'Codex 为非受管配置，已原样保留。' }
         }
     } catch { $ok = $false; $codexSummary = 'Codex 恢复失败，请检查配置。' }

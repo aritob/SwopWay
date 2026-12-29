@@ -154,6 +154,15 @@ def run():
                  currentProvider="lite_gateway", gatewayOnline=True, message="ok")
 
             send(type="codexStatusPush", ok=True, currentProvider="openai", gatewayOnline=False, message="switched")
+            send(type="codexStatusPush", ok=True, currentProvider="openai", gatewayOnline=True, message="residual")
+            send(type="uiTestCommand", text="homeCodexManage")
+            codex_stop = wait_for("codexManage", predicate=lambda m: m.get("action") == "stop")
+            send(type="codexManageResult", requestId=codex_stop["requestId"], ok=True,
+                 currentProvider="openai", gatewayOnline=True, message="fixture")
+            send(type="uiTestCommand", text="codexManage")
+            codex_stop_detail = wait_for("codexManage", predicate=lambda m: m.get("action") == "stop")
+            send(type="codexManageResult", requestId=codex_stop_detail["requestId"], ok=True,
+                 currentProvider="openai", gatewayOnline=False, message="fixture")
             send(type="codexStatusPush", ok=True, currentProvider="lite_gateway", gatewayOnline=True, message="switched")
 
             send(type="uiTestCommand", text="claudeSwitchMode")
@@ -165,6 +174,7 @@ def run():
             assert result_event.get("ok") is True and result_event.get("claudeMode") == "api"
             send(type="uiTestCommand", text="claudeSyncDesktop")
             sync = wait_for("claudeSyncDesktop")
+            assert sync.get("entryId") == "fixture-entry" and sync.get("previewFingerprint") == "a" * 64
             send(type="claudeSyncDesktopResult", requestId=sync["requestId"], ok=True, message="fixture")
             event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeSyncDesktopResult")
             assert event.get("ok") is True
@@ -215,6 +225,28 @@ def run():
             send(type="uiTestCommand", text="claudeOpenLog")
             claude_log = wait_for("openClaudeLog")
             assert claude_log.get("type") == "openClaudeLog"
+
+            # Three independent mutation requests must release their waiters
+            # after 45 seconds even when the host never replies.
+            timeout_requests = {}
+            for command, kind in [("claudeSwitchMode", "claudeSwitchMode"),
+                                  ("codexSwitchMode", "codexSwitchMode"),
+                                  ("claudeSyncDesktop", "claudeSyncDesktop")]:
+                send(type="uiTestCommand", text=command)
+                timeout_requests[kind] = wait_for(kind)["requestId"]
+            expected_actions = {"claudeModeResult", "codexModeResult", "claudeSyncDesktopResult"}
+            while expected_actions:
+                event = wait_for("uiTestEvent", timeout=55,
+                                 predicate=lambda m: m.get("action") in expected_actions and not m.get("ok"))
+                assert "超时" in event.get("message", "")
+                expected_actions.remove(event["action"])
+            # Late results are ignored and a fresh request can complete.
+            send(type="claudeModeResult", requestId=timeout_requests["claudeSwitchMode"], ok=True, claudeMode="api")
+            send(type="uiTestCommand", text="claudeSwitchMode")
+            retry = wait_for("claudeSwitchMode")
+            assert retry["requestId"] != timeout_requests["claudeSwitchMode"]
+            send(type="claudeModeResult", requestId=retry["requestId"], ok=True, claudeMode="api")
+            assert wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "claudeModeResult").get("ok") is True
 
             send(type="quit", requestId=71)
             assert wait_for("quitAcknowledged")["requestId"] == 71

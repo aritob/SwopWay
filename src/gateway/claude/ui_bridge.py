@@ -9,8 +9,10 @@ import json
 import argparse
 import logging
 import os
+import re
 import sys
 import time
+from urllib.parse import quote
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,22 @@ LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "logs"
 
 PROTOCOL = 1
 MAX_REQUEST_BYTES = 1024 * 1024
+MAX_TEST_RESPONSE_BYTES = 64 * 1024
+
+
+def _redact_secret_detail(detail: str, secret: str) -> str:
+    detail = re.sub(r"(?i)Bearer\s+\S+", "Bearer [已隐藏]", detail)
+    if not secret:
+        return detail
+    if len(secret) < 6:
+        return "[已隐藏]" if secret in detail else detail
+    encoded = quote(secret, safe="")
+    detail = detail.replace(secret, "[已隐藏]")
+    if encoded != secret:
+        detail = re.sub(re.escape(encoded), "[已隐藏]", detail, flags=re.IGNORECASE)
+    for i in range(len(secret) - 5):
+        detail = detail.replace(secret[i:i + 6], "[已隐藏]")
+    return detail
 
 
 class ActionError(Exception):
@@ -173,15 +191,19 @@ class SettingsActions:
         started = time.perf_counter()
         try:
             with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False) as client:
-                response = client.post(
-                f"{provider.api_base}/v1/messages",
-                headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-                json={
-                    "model": provider.upstream_model,
-                    "max_tokens": 32,
-                    "messages": [{"role": "user", "content": "Reply with exactly OK."}],
-                },
-                )
+                with client.stream(
+                    "POST", f"{provider.api_base}/v1/messages",
+                    headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+                    json={"model": provider.upstream_model, "max_tokens": 32,
+                          "messages": [{"role": "user", "content": "Reply with exactly OK."}]},
+                ) as response:
+                    code = response.status_code
+                    content_type = response.headers.get("content-type", "").lower()
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        body.extend(chunk[:MAX_TEST_RESPONSE_BYTES + 1 - len(body)])
+                        if len(body) > MAX_TEST_RESPONSE_BYTES:
+                            break
         except httpx.TimeoutException:
             return {"success": False, "message": f"{alias}：连接或响应超时"}
         except httpx.ConnectError:
@@ -189,14 +211,25 @@ class SettingsActions:
         except httpx.HTTPError:
             return {"success": False, "message": f"{alias}：连接失败"}
         elapsed = time.perf_counter() - started
-        if response.is_success:
+        detail = bytes(body[:MAX_TEST_RESPONSE_BYTES]).decode("utf-8", errors="replace")
+        if 200 <= code < 300:
+            stripped = detail.strip()
+            if code == 204 or not stripped:
+                return {"success": False, "message": "上游返回空响应（HTTP 204/空正文），无法确认模型可用"}
+            if "text/html" in content_type or stripped.lower().startswith(("<!doctype", "<html")):
+                return {"success": False, "message": "上游返回网页内容（非 API JSON），请检查接口地址"}
+            try:
+                parsed = json.loads(detail) if len(body) <= MAX_TEST_RESPONSE_BYTES else None
+            except (ValueError, UnicodeError):
+                parsed = None
+            if not isinstance(parsed, dict):
+                return {"success": False, "message": "上游返回非 JSON 响应，无法确认协议可用"}
+            if parsed.get("error"):
+                error = self.redact(_redact_secret_detail(json.dumps(parsed["error"], ensure_ascii=False), key))[:300]
+                return {"success": False, "message": "上游返回业务错误：" + error}
             return {"success": True, "message": f"{alias}：连接正常，用时 {elapsed:.2f} 秒"}
         # Redact before truncation so a boundary cannot expose part of a key.
-        detail = response.text
-        if any(character in detail for character in key):
-            detail = "[已隐藏]"
-        detail = self.redact(detail)[:300]
-        code = response.status_code
+        detail = self.redact(_redact_secret_detail(detail, key))[:300]
         reason = ("上游返回重定向（HTTP 3xx），已拒绝跟随" if 300 <= code < 400 else
                   "鉴权失败（HTTP 401/403），请检查 API Key 或权限" if code in (401, 403) else
                   "接口地址或模型不可用（HTTP 404）" if code == 404 else
@@ -230,7 +263,8 @@ class SettingsActions:
     def sync_desktop_entry(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
             return sync_desktop_entry(self.config_path, library_dir=Path(args["library_dir"]) if "library_dir" in args else None,
-                                      backup_dir=Path(args["backup_dir"]) if "backup_dir" in args else None)
+                                      backup_dir=Path(args["backup_dir"]) if "backup_dir" in args else None,
+                                      expected_entry_id=args.get("expected_entry_id"), expected_fingerprint=args.get("expected_fingerprint"))
         except DesktopModeError as exc:
             raise ActionError("desktop_sync_failed", self.redact(str(exc))) from exc
         except Exception as exc:
@@ -254,7 +288,7 @@ class SettingsActions:
             "get_mode": (self.get_mode, set(), {"library_dir"}),
             "switch_mode": (self.switch_mode, {"target_mode"}, {"library_dir"}),
             "get_desktop_sync": (self.get_desktop_sync, set(), {"library_dir"}),
-            "sync_desktop_entry": (self.sync_desktop_entry, set(), {"library_dir", "backup_dir"}),
+            "sync_desktop_entry": (self.sync_desktop_entry, set(), {"library_dir", "backup_dir", "expected_entry_id", "expected_fingerprint"}),
         }
         if action not in contracts:
             raise ActionError("unsupported_action", "不支持的界面操作。")

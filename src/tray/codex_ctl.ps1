@@ -44,12 +44,33 @@ function Invoke-CodexProviderTest([string]$ProviderId, [string]$ModelName = '') 
         $stream = $request.EndGetRequestStream($pending); try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
         try { $response = $request.GetResponse() } catch [Net.WebException] { if ($_.Exception.Response) { $response = $_.Exception.Response } else { throw } }
         $code = [int]$response.StatusCode
-        if ($code -ge 200 -and $code -lt 300) { return @{ Ok = $true; Message = ([string]$provider.Label + '（' + $ModelName + '）：连接正常，用时 ' + $watch.Elapsed.TotalSeconds.ToString('F2') + ' 秒') } }
-        $reader = New-Object IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
+        $reader = $response.GetResponseStream()
         try {
-            $detail = Protect-SecretText ($reader.ReadToEnd()) $key
-            if ($detail.Length -gt 300) { $detail = $detail.Substring(0, 300) }
+            $buffer = New-Object byte[] 65537; $count = 0
+            while ($count -lt $buffer.Length) {
+                $n = $reader.Read($buffer, $count, $buffer.Length - $count)
+                if ($n -le 0) { break }; $count += $n
+            }
+            $detail = [Text.Encoding]::UTF8.GetString($buffer, 0, [Math]::Min($count, 65536))
         } finally { $reader.Dispose() }
+        if ($code -ge 200 -and $code -lt 300) {
+            $trimmed = $detail.Trim()
+            if ($code -eq 204 -or -not $trimmed) { return @{ Ok = $false; Message = '上游返回空响应（HTTP 204/空正文），无法确认模型可用' } }
+            if ([string]$response.ContentType -match '(?i)text/html' -or $trimmed -match '(?i)^\s*(<!doctype|<html)') { return @{ Ok = $false; Message = '上游返回网页内容（非 API JSON），请检查接口地址' } }
+            $parsed = $null
+            if ($count -le 65536) { try { $parsed = ConvertFrom-Json -InputObject $detail -ErrorAction Stop } catch { } }
+            if (-not $trimmed.StartsWith('{') -or $parsed -isnot [System.Management.Automation.PSCustomObject]) { return @{ Ok = $false; Message = '上游返回非 JSON 响应，无法确认协议可用' } }
+            $businessError = Get-ObjProp $parsed 'error'
+            if ($businessError -is [System.Management.Automation.PSCustomObject] -and @($businessError.PSObject.Properties).Count -eq 0) { $businessError = $null }
+            if ($businessError) {
+                $safeError = Protect-SecretText (ConvertTo-Json -InputObject $businessError -Depth 20 -Compress) $key
+                if ($safeError.Length -gt 300) { $safeError = $safeError.Substring(0, 300) }
+                return @{ Ok = $false; Message = '上游返回业务错误：' + $safeError }
+            }
+            return @{ Ok = $true; Message = ([string]$provider.Label + '（' + $ModelName + '）：连接正常，用时 ' + $watch.Elapsed.TotalSeconds.ToString('F2') + ' 秒') }
+        }
+        $detail = Protect-SecretText $detail $key
+        if ($detail.Length -gt 300) { $detail = $detail.Substring(0, 300) }
         $reason = if ($code -ge 300 -and $code -lt 400) { '上游返回重定向（HTTP 3xx），已拒绝跟随' } elseif ($code -in @(401,403)) { '鉴权失败（HTTP 401/403），请检查 API Key 或权限' } elseif ($code -eq 404) { '接口地址或模型不可用（HTTP 404）' } elseif ($code -eq 429) { '请求触发限流（HTTP 429），请稍后重试' } elseif ($code -ge 500) { '上游服务异常（HTTP 5xx）' } else { 'HTTP ' + $code }
         return @{ Ok = $false; Message = ($reason + ' ' + $detail).Trim() }
     } catch [Net.WebException] {
@@ -110,7 +131,7 @@ function Handle-CodexManageRequest($msg) {
     $action = [string]$msg.action
     $requestId = 0
     [void][int]::TryParse([string]$msg.requestId, [ref]$requestId)
-    if ($action -ne 'start' -and $action -ne 'restart') {
+    if ($action -notin @('start', 'restart', 'stop')) {
         Send-CodexManageResult $requestId (New-CodexStatusResult $false '不支持的 Codex 网关操作。')
         return
     }
@@ -140,7 +161,11 @@ function Handle-CodexManageRequest($msg) {
         return
     }
     $modeNow = Get-LiteGatewayCurrentModeLive
-    if ($modeNow -ne (Get-LiteGatewayModeApiId)) {
+    if ($action -eq 'stop' -and $modeNow -notin @((Get-LiteGatewayModeApiId), (Get-LiteGatewayModeOfficialId))) {
+        Send-CodexManageResult $requestId (New-CodexStatusResult $false '当前配置非受管，已保留现场。')
+        return
+    }
+    if ($modeNow -ne (Get-LiteGatewayModeApiId) -and $action -ne 'stop') {
         $offMsg = '当前为 ChatGPT账号登录，无需本地网关。'
         Send-CodexManageResult $requestId (New-CodexStatusResult $false $offMsg)
         if ($requestId -le 0) {
@@ -154,7 +179,7 @@ function Handle-CodexManageRequest($msg) {
 }
 
 function Start-CodexControl([string]$action, [int]$requestId = 0) {
-    if ($action -notin @('start', 'restart') -or $script:codexJob -or $script:exitPending) { return $false }
+    if ($action -notin @('start', 'restart', 'stop') -or $script:codexJob -or $script:exitPending) { return $false }
     $acquired = Enter-UiBusy
     if (-not $acquired) { return $false }
     $worker = @'
@@ -169,16 +194,20 @@ try {
             return
         }
         $modeNow = Get-LiteGatewayCurrentModeLive
-        if ($modeNow -ne (Get-LiteGatewayModeApiId)) {
+        if ($action -eq 'stop' -and $modeNow -notin @((Get-LiteGatewayModeApiId), (Get-LiteGatewayModeOfficialId))) {
+            $box.Result = @{ Ok = $false; Message = '当前配置非受管，已保留现场。' }; return
+        }
+        if ($modeNow -ne (Get-LiteGatewayModeApiId) -and $action -ne 'stop') {
             $box.Result = @{ Ok = $false; Message = '当前为 ChatGPT账号登录，无需本地网关。' }
             return
         }
-        if ($action -eq 'restart') {
+        if ($action -in @('restart', 'stop')) {
             $stop = Stop-LiteGatewayService
             if (-not [bool]$stop.Ok) {
                 $box.Result = @{ Ok = $false; Message = $(if ($stop.Error) { [string]$stop.Error } else { '停止 Codex 网关失败。' }) }
                 return
             }
+            if ($action -eq 'stop') { $box.Result = @{ Ok = $true; Message = 'Codex 网关已停止。' }; return }
         }
         $sync = Sync-LiteGatewayRuntimeState
         if (-not [bool]$sync.Ok) {
@@ -241,6 +270,7 @@ function Complete-CodexControl {
         Write-TrayLog ('[codex] ' + $logText)
         Show-TrayBalloon 4000 $script:appName $logText ([Windows.Forms.ToolTipIcon]::None) (-not $opOk)
         try { Build-Menu } catch { }
+        if ($script:nativeUiReady) { Send-CodexModePayload 'codexStatusPush' 0 $opOk $opMsg }
     } finally {
         try { $job.PS.Dispose() } catch { }
         try { $job.Runspace.Close(); $job.Runspace.Dispose() } catch { }

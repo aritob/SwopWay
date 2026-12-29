@@ -3671,11 +3671,20 @@ Run-Case "T17" {
     $script:procStub.Killed.Clear()
     $script:procStub.OnClose = $null
     $script:procStub.Candidates = @($pOldNoWin)
-    $script:procStub.OnKill = { param($p) $script:procStub.Candidates = @() }
-    $prodSec4 = & $script:productionStopCodex $snapProduction
-    Assert-True ([int]$prodSec4 -ge 0) "approved windowless process times out and terminates"
+    $prodErr4 = ""
+    try { $null = & $script:productionStopCodex $snapProduction } catch { $prodErr4 = [string]$_.Exception.Message }
+    Assert-True ($prodErr4 -eq 'CLIENT_TIMEOUT') "approved windowless process cancels safely"
     Assert-True ($script:procStub.Closed.Count -eq 0) "windowless process has no window close call"
-    Assert-True ($script:procStub.Killed.Count -eq 1 -and [object]::ReferenceEquals($script:procStub.Killed[0], $pOldNoWin)) "timeout kill uses the approved bound process object, not a PID lookup"
+    Assert-True ($script:procStub.Killed.Count -eq 0) "windowless process is never force killed"
+
+    $script:procStub.Candidates = @($pOldWin)
+    $script:procStub.OnClose = $null
+    $prodTimeout = ""
+    try { $null = & $script:productionStopCodex $snapProduction } catch { $prodTimeout = [string]$_.Exception.Message }
+    Assert-True ($prodTimeout -eq 'CLIENT_TIMEOUT' -and $script:procStub.Killed.Count -eq 0) "resistant window times out without force kill"
+    $timeoutResult = $null
+    try { throw 'CLIENT_TIMEOUT' } catch { $timeoutResult = Convert-RestartClientException $_ 'fixture' 'openai' 'fixture-model' }
+    Assert-True ($timeoutResult.Outcome -eq 'Blocked' -and $timeoutResult.Code -eq 'ClientTimeout' -and -not $timeoutResult.ConfigWritten) 'timeout result blocks without writing config'
 
     $script:procStub.Closed.Clear()
     $script:procStub.Killed.Clear()
@@ -3684,13 +3693,13 @@ Run-Case "T17" {
     $script:procStub.Candidates = @()
     $script:procStub.OnCandidate = {
         $script:procStub.EnumerateCount++
-        if ($script:procStub.EnumerateCount -eq 1) { return $pOldNoWin }
-        return $pNewSamePidNoWin
+        if ($script:procStub.EnumerateCount -eq 1) { return $pOldWin }
+        return $pNewSamePidWin
     }
     $prodErr5 = ""
     try { $null = & $script:productionStopCodex $snapProduction } catch { $prodErr5 = [string]$_.Exception.Message }
-    Assert-True ($prodErr5 -eq "CLIENT_REPLACED") "same PID different start time at kill recheck aborts"
-    Assert-True ($script:procStub.Closed.Count -eq 0 -and $script:procStub.Killed.Count -eq 0) "replaced same-PID process is not closed or killed"
+    Assert-True ($prodErr5 -eq "CLIENT_REPLACED") "same PID different start time during graceful wait aborts"
+    Assert-True ($script:procStub.Killed.Count -eq 0) "replaced same-PID process is not killed"
 
     $script:procStub.OnCandidate = $null
     $script:procStub.Closed.Clear()
@@ -6760,11 +6769,13 @@ Run-Case "T39" {
     Assert-True ($claudeXaml.Contains($testLabel) -and $codexXaml.Contains($testLabel)) 'T39 both provider menus expose connection test'
     $syncImpl = (Get-Command Invoke-ClaudeDesktopSync).ScriptBlock
     $script:syncState = 'in_sync'; $script:syncSteps = New-Object System.Collections.ArrayList
-    $script:syncStopCode = ''; $script:claudeConfigLibraryDir = $null
+    $script:syncStopCode = ''; $script:claudeConfigLibraryDir = $null; $script:syncAfter = 'in_sync'; $script:restartFail = $false; $script:syncArgs = $null
     function Invoke-ClaudeBridge($request, $mutation) {
         $doc = $request | ConvertFrom-Json
         [void]$script:syncSteps.Add([string]$doc.action)
-        $data = @{ status = $script:syncState; can_sync = $true; summary = 'fixture' }
+        if ($doc.action -eq 'sync_desktop_entry') { $script:syncArgs = $doc.args; $script:syncState = $script:syncAfter }
+        if ($script:syncState -eq 'unreadable') { return @{ Ok = $false; BridgeOk = $false; RawJson = '' } }
+        $data = @{ status = $script:syncState; can_sync = $true; summary = 'fixture'; entry_id = 'entry'; preview_fingerprint = ('a' * 64) }
         return @{ Ok = $true; BridgeOk = $true; RawJson = (@{ ok = $true; data = $data } | ConvertTo-Json -Compress) }
     }
     function Get-ClaudeDesktopAppInfo { return @{ ExePath = 'fixture' } }
@@ -6774,12 +6785,24 @@ Run-Case "T39" {
         if ($script:syncStopCode) { return @{ Ok = $false; Code = $script:syncStopCode; Error = 'fixture stop failure' } }
         return @{ Ok = $true }
     }
-    function Start-ClaudeDesktop($app) { [void]$script:syncSteps.Add('start'); return @{ Ok = $true } }
+    function Start-ClaudeDesktop($app) { [void]$script:syncSteps.Add('start'); return @{ Ok = (-not $script:restartFail) } }
     $result = & $syncImpl
     Assert-True ($result.Ok -and ($script:syncSteps -join ',') -eq 'get_desktop_sync') 'T39 unchanged entry does not close desktop'
     $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'
-    $result = & $syncImpl
+    $result = & $syncImpl 'entry' ('a' * 64)
     Assert-True ($result.Ok -and ($script:syncSteps -join ',') -eq 'get_desktop_sync,stop,sync_desktop_entry,start,get_desktop_sync') 'T39 changed entry closes and restores desktop'
+    Assert-True ($script:syncArgs.expected_entry_id -eq 'entry' -and $script:syncArgs.expected_fingerprint -eq ('a' * 64)) 'T39 preview fingerprint forwarded'
+    $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $result = & $syncImpl 'other' ('a' * 64)
+    Assert-True (-not $result.Ok -and -not $script:syncSteps.Contains('stop')) 'T39 stale preview is rejected before close'
+    foreach ($after in @('out_of_sync', 'unreadable')) {
+        $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $script:syncAfter = $after
+        $result = & $syncImpl 'entry' ('a' * 64)
+        Assert-True (-not $result.Ok -and $result.Error.Length -gt 5) ('T39 post-write status fails safely: ' + $after)
+    }
+    $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $script:syncAfter = 'in_sync'; $script:restartFail = $true
+    $result = & $syncImpl 'entry' ('a' * 64)
+    Assert-True (-not $result.Ok -and $result.Error.Length -gt 5) 'T39 restart failure reported after successful write'
+    $script:restartFail = $false; $script:syncState = 'out_of_sync'
     foreach ($code in @('CLIENT_TIMEOUT', 'CLIENT_REPLACED')) {
         $script:syncSteps.Clear(); $script:syncStopCode = $code
         $result = & $syncImpl
@@ -6791,19 +6814,28 @@ Run-Case "T39" {
     function Get-ManagedProviders { return @(@{ Provider = 'fixture'; Label = 'fixture'; Builtin = $false; Models = @(@{ Slug = 'model-fixture' }) }) }
     function Get-LiteGatewaySecurePath { return $script:testCodexSecure }
     function Unprotect-LiteGatewaySecret($value) { return 'fixture-secret-123' }
-    foreach ($code in @(200, 401, 403, 404, 429, 500, 302)) {
+    foreach ($case in @(@{code=200; kind='ok'}, @{code=200; kind='error'}, @{code=200; kind='html'}, @{code=200; kind='array'}, @{code=200; kind='large'}, @{code=204; kind='empty'}, @{code=401}, @{code=403}, @{code=404}, @{code=429}, @{code=500}, @{code=302})) {
+        $code = $case.code; $kind = [string]$case.kind
         $probe = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $probe.Start()
         $port = [int]$probe.LocalEndpoint.Port; $probe.Stop()
-        $ready = Join-Path $fx.Dir ('ready-' + $code)
-        $server = Start-Job -ArgumentList $port, $ready, $code -ScriptBlock {
-            param($port, $ready, $code)
+        $ready = Join-Path $fx.Dir ('ready-' + $code + '-' + $kind)
+        $server = Start-Job -ArgumentList $port, $ready, $code, $kind -ScriptBlock {
+            param($port, $ready, $code, $kind)
             $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, [int]$port)
             try {
                 $listener.Start(); [IO.File]::WriteAllText($ready, 'ready')
                 $client = $listener.AcceptTcpClient()
                 try {
-                    $stream = $client.GetStream(); $buffer = New-Object byte[] 8192; $null = $stream.Read($buffer, 0, $buffer.Length)
-                    $body = [Text.Encoding]::UTF8.GetBytes($(if ($code -eq 429) { 'fixture-secret' } else { 'fixture-secret-123' }))
+                    $stream = $client.GetStream(); $buffer = New-Object byte[] 8192; $received = 0; $needed = -1
+                    do {
+                        $n = $stream.Read($buffer, $received, $buffer.Length - $received)
+                        if ($n -le 0) { break }; $received += $n
+                        $requestText = [Text.Encoding]::ASCII.GetString($buffer, 0, $received)
+                        $end = $requestText.IndexOf("`r`n`r`n")
+                        if ($end -ge 0 -and $requestText -match '(?im)^Content-Length:\s*(\d+)') { $needed = $end + 4 + [int]$matches[1] }
+                    } while (($needed -lt 0 -or $received -lt $needed) -and $received -lt $buffer.Length)
+                    $bodyText = if ($kind -eq 'ok') { '{"id":"resp_test","status":"completed","output":[]}' } elseif ($kind -eq 'error') { '{"error":{"message":"bad model fixture-secret-123"}}' } elseif ($kind -eq 'html') { '<html>login</html>' } elseif ($kind -eq 'array') { '[{"id":"fixture"}]' } elseif ($kind -eq 'large') { '{"value":"' + ('x' * 70000) + '"}' } elseif ($code -eq 204) { '' } elseif ($code -eq 429) { 'fixture-secret' } else { 'fixture-secret-123' }
+                    $body = [Text.Encoding]::UTF8.GetBytes($bodyText)
                     $header = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code fixture`r`nContent-Length: $($body.Length)`r`nConnection: close`r`nLocation: http://127.0.0.1:1/`r`n`r`n")
                     $stream.Write($header, 0, $header.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
                 } finally { $client.Dispose() }
@@ -6816,7 +6848,7 @@ Run-Case "T39" {
             $secure = @{ protected = $true; credentials = @{ fixture = @{ protected = $true; token = 'fixture'; baseUrl = ('http://127.0.0.1:' + $port) } } } | ConvertTo-Json -Compress -Depth 5
             Write-Utf8 $script:testCodexSecure $secure
             $result = & $testImpl 'fixture' 'model-fixture'
-            Assert-True ([bool]$result.Ok -eq ($code -eq 200)) ('T39 status classification: ' + $code)
+            Assert-True ([bool]$result.Ok -eq ($kind -eq 'ok')) ('T39 status classification: ' + $code + '/' + $kind + ' ' + [string]$result.Message)
             Assert-True (-not $result.Message.Contains('fixture-secret')) ('T39 credential redaction: ' + $code)
             $expected = switch ($code) { 302 { 'HTTP 3xx' } 401 { 'HTTP 401/403' } 403 { 'HTTP 401/403' } 404 { 'HTTP 404' } 429 { 'HTTP 429' } 500 { 'HTTP 5xx' } default { '' } }
             if ($expected) { Assert-True ($result.Message.Contains($expected)) ('T39 expected error category: ' + $code) }
@@ -6918,6 +6950,64 @@ Run-Case "T40" {
     Assert-True ($packager.Contains('diagnostics.ps1') -and $packager.Contains('Restore-OfficialDefaults.ps1') -and $packager.Contains('SHA256SUMS-v')) 'T40 packaging includes tools and checksum logic'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tests\Verify-OfficialRestore.ps1')
     Assert-True ($LASTEXITCODE -eq 0) 'T40 standalone isolated restore'
+}
+
+# ================================================================ T41
+Run-Case "T41" {
+    $fx = Initialize-Case 'T41-residual'
+    $realStop = (Get-Command Stop-LiteGatewayService).ScriptBlock
+    $restore = (Get-Command Invoke-LiteGatewayRestoreOfficial).ScriptBlock
+    $workerSource = (Get-Command Start-CodexControl).ScriptBlock.ToString()
+    $workerMatch = [regex]::Match($workerSource, "(?s)\`$worker\s*=\s*@'\r?\n(.*?)\r?\n'@")
+    Assert-True $workerMatch.Success 'T41 extracts real Codex worker'
+    $codexWorker = [scriptblock]::Create($workerMatch.Groups[1].Value)
+    $script:testHooks = @{}; $script:writeBlocked = $false; $script:exitPending = $false
+    $script:busy = $false; $script:switchJob = $null; $script:codexJob = $null
+    $script:ownership = 'UnknownOrOccupied'; $script:controlCalls = 0
+    function Test-LiteGatewayOwnership { return @{ State = $script:ownership; Reason = 'unknown fixture'; Runtime = @{ Valid = $true; Pid = 999999; StartTicks = 'fixture' } } }
+    function Invoke-LiteGatewayControl($name, $method, $body, $token) { $script:controlCalls++; return @{ Ok = $true; Json = @{ activeRequests = 1 } } }
+    $result = & $realStop
+    Assert-True (-not $result.Ok -and $script:controlCalls -eq 0) 'T41 unknown listener is never controlled or stopped'
+    $script:ownership = 'Owned'
+    $result = & $realStop
+    Assert-True (-not $result.Ok -and $script:controlCalls -gt 0) 'T41 active requests prevent gateway termination'
+
+    $script:queuedCodexAction = ''
+    function Get-DisplayProviderState { return @{ CurrentProvider = 'openai'; PendingStatus = 'missing'; PendingProvider = '' } }
+    function Get-LiteGatewayCurrentModeLive { return 'official' }
+    function New-CodexStatusResult($ok, $message) { return @{ Ok = $ok; Message = $message } }
+    function Send-CodexManageResult($requestId, $result) { }
+    function Start-CodexControl($action, $requestId) { $script:queuedCodexAction = $action; return $true }
+    Handle-CodexManageRequest @{ action = 'stop'; requestId = 1 }
+    Assert-True ($script:queuedCodexAction -eq 'stop') 'T41 official mode accepts controlled stop'
+    $script:queuedCodexAction = ''
+    Handle-CodexManageRequest @{ action = 'start'; requestId = 1 }
+    Assert-True (-not $script:queuedCodexAction) 'T41 official mode still rejects start'
+
+    function Get-ClaudeDesktopModeState { return @{ Mode = 'official' } }
+    function Get-ClaudeGatewayIdentity { return @{ State = 'Stopped' } }
+    function Get-HotPendingState { return @{ Status = 'missing' } }
+    function Get-DirectRestartPendingFilePath { return (Join-Path $fx.Dir 'no-pending') }
+    $script:pendingFile = Join-Path $fx.Dir 'no-txn'
+    $script:stopCalled = 0; $script:stopOk = $true
+    function Stop-LiteGatewayService { $script:stopCalled++; return @{ Ok = $script:stopOk; Error = 'fixture pending' } }
+    function Initialize-WorkerTestHooks { }
+    function Enter-WriteLock { }
+    function Exit-WriteLock { }
+    $box = @{ Done = $false; Result = $null; Error = '' }; & $codexWorker $box 'stop'
+    Assert-True ($box.Result.Ok -and $script:stopCalled -eq 1) 'T41 real worker stops in official mode'
+    $script:stopOk = $false; $box = @{ Done = $false; Result = $null; Error = '' }; & $codexWorker $box 'stop'
+    Assert-True (-not $box.Result.Ok -and $script:stopCalled -eq 2) 'T41 real worker reports failed drain'
+    $script:stopCalled = 0; $script:stopOk = $true
+    $script:ownership = 'Owned'; $result = & $restore
+    Assert-True ($result.Ok -and $script:stopCalled -eq 1) 'T41 official restore stops owned residual'
+    $script:stopOk = $false; $result = & $restore
+    Assert-True (-not $result.Ok -and $script:stopCalled -eq 2) 'T41 official restore reports stop failure'
+    $script:ownership = 'UnknownOrOccupied'; $result = & $restore
+    Assert-True (-not $result.Ok -and $script:stopCalled -eq 2) 'T41 official restore preserves unknown listener'
+    $tray = [IO.File]::ReadAllText((Join-Path $srcDir 'tray.ps1'))
+    $menu = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\native-ui\TrayMenuWindow.cs'))
+    Assert-True ($tray.Contains("'codexStop'") -and $menu.Contains('codexResidual')) 'T41 native and fallback menus expose controlled stop'
 }
 
 # ---------------------------------------------------------------- summary

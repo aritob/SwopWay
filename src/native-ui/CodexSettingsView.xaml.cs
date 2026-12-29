@@ -224,6 +224,17 @@ public sealed partial class CodexSettingsView : UserControl
             ToolTipService.SetToolTip(CodexManageButton, gatewayOnline ? "重启 Codex 本地网关" : "启动 Codex 本地网关");
             return;
         }
+        if (currentProvider == "openai" && gatewayOnline)
+        {
+            CodexWarningIcon.Visibility = Visibility.Visible;
+            CodexGatewayStatus.Text = "账号登录，网关仍在运行";
+            CodexStatusHint.Text = "残留本地网关";
+            CodexGatewayAddress.Text = "127.0.0.1:4200 · 仅限本机访问";
+            CodexManageButton.Content = "停止网关";
+            CodexManageButton.IsEnabled = !codexManageBusy && !codexStatusBusy && !saving;
+            ToolTipService.SetToolTip(CodexManageButton, "停止 Codex 本地网关");
+            return;
+        }
         CodexHealthyIcon.Visibility = Visibility.Visible;
         CodexGatewayStatus.Text = "ChatGPT账号登录";
         CodexStatusHint.Text = string.IsNullOrEmpty(currentProvider) ? "未配置" : "";
@@ -264,6 +275,7 @@ public sealed partial class CodexSettingsView : UserControl
                 ShowBar(InfoBarSeverity.Error, "未能切换模式", string.IsNullOrEmpty(result.Message) ? "模式切换失败。" : result.Message);
             else if (!string.IsNullOrEmpty(result.Message))
                 ShowBar(InfoBarSeverity.Informational, "操作状态", result.Message);
+            if (result.Message == App.OperationTimeoutMessage) _ = RefreshCodexStatusAsync();
         }
         finally { modeSwitchBusy = false; }
     }
@@ -329,7 +341,8 @@ public sealed partial class CodexSettingsView : UserControl
         if (codexManageBusy) return;
         codexManageBusy = true;
         UpdateGatewayCard();
-        string action = gatewayOnline ? "restart" : "start";
+        string action = currentProvider == "openai" && gatewayOnline ? "stop" : gatewayOnline ? "restart" : "start";
+        if (action == "stop") ShowBar(InfoBarSeverity.Informational, "操作状态", "正在停止网关…");
         try
         {
             UiMessage result = await App.ManageCodexAsync(action);
@@ -487,19 +500,38 @@ public sealed partial class CodexSettingsView : UserControl
             await MoveProviderImmediateAsync(draft, 1);
     }
 
+    private static StackPanel BuildProviderTestContent(ProviderDraft draft, out ComboBox? modelPicker)
+    {
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(new TextBlock { Text = "测试将发送一条极短真实推理请求，可能产生接口费用。", TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(new TextBlock { Text = "提供商：" + draft.Label, TextWrapping = TextWrapping.Wrap });
+        modelPicker = null;
+        if (draft.Models.Count > 1)
+        {
+            content.Children.Add(new TextBlock { Text = "选择测试模型：" });
+            modelPicker = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var model in draft.Models) modelPicker.Items.Add(model.Slug);
+            modelPicker.SelectedIndex = 0;
+            content.Children.Add(modelPicker);
+        }
+        else content.Children.Add(new TextBlock { Text = "模型：" + draft.Models[0].Slug, TextWrapping = TextWrapping.Wrap });
+        return content;
+    }
+
     private async void OnProviderTest(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: ProviderDraft draft } || saving || providerDialogOpen) return;
         if (!draft.HasKey || draft.Models.Count == 0 || draft.IsNew) {
             ShowBar(InfoBarSeverity.Warning, "无法测试", "请先保存该提供商的 API Key 并至少配置一个模型后再测试连接。"); return;
         }
+        var content = BuildProviderTestContent(draft, out ComboBox? modelPicker);
         var confirm = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = "测试连接",
-            Content = "测试将向目标提供商发送一条极短真实推理请求，可能产生极少量接口费用，是否继续？",
+            Content = content,
             PrimaryButtonText = "开始测试", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
         saving = true;
         try {
-            UiMessage result = await App.TestCodexProviderAsync(draft.ProviderId, draft.Models[0].Slug);
+            UiMessage result = await App.TestCodexProviderAsync(draft.ProviderId, modelPicker?.SelectedItem as string ?? draft.Models[0].Slug);
             ShowBar(result.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Error, "连接测试", result.Message);
             var dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = "连接测试", Content = result.Message, CloseButtonText = "关闭" };
             await dialog.ShowAsync();
@@ -663,6 +695,15 @@ public sealed partial class CodexSettingsView : UserControl
             HasKey = true
         };
         existingDraft.Models.Add(new ModelDraft { Slug = "m1", Display = "M1", Levels = ["low", "high"], Default = "high" });
+        var singleTestContent = BuildProviderTestContent(existingDraft, out var singlePicker);
+        ClaudeSettingsView.Require(singlePicker is null && singleTestContent.Children.OfType<TextBlock>().Any(t => t.Text == "模型：m1"), "single model confirmation names model");
+        existingDraft.Models.Add(new ModelDraft { Slug = "m2", Display = "M2", Levels = ["low"], Default = "low" });
+        var multiTestContent = BuildProviderTestContent(existingDraft, out var multiPicker);
+        ClaudeSettingsView.Require(multiPicker is not null && multiPicker.Items.Count == 2 && (string)multiPicker.SelectedItem == "m1" &&
+            multiTestContent.Children.OfType<TextBlock>().Any(t => t.Text == "提供商：Existing"), "multi model confirmation defaults to first model");
+        multiPicker!.SelectedIndex = 1;
+        ClaudeSettingsView.Require((string)multiPicker.SelectedItem == "m2", "multi model confirmation selects requested model");
+        existingDraft.Models.RemoveAt(1);
         var edit = new ProviderEditorDialog(["existing"], existingDraft);
         ClaudeSettingsView.Require(edit.Title as string == "编辑提供商", "edit dialog title");
         ClaudeSettingsView.Require(!edit.CanRevealStoredKeyForTest, "reveal disabled before callback attached");
@@ -676,6 +717,9 @@ public sealed partial class CodexSettingsView : UserControl
             "Codex status card shows concise ChatGPT login label");
         ClaudeSettingsView.Require(!CodexManageButton.IsEnabled && Equals(CodexManageButton.Content, "启动网关"),
             "Codex manage button disabled in ChatGPT login mode");
+        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "openai", GatewayOnline = true });
+        ClaudeSettingsView.Require(CodexWarningIcon.Visibility == Visibility.Visible && CodexGatewayStatus.Text == "账号登录，网关仍在运行" &&
+            CodexManageButton.IsEnabled && Equals(CodexManageButton.Content, "停止网关"), "Codex exposes residual stop");
         ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "lite_gateway", GatewayOnline = true });
         ClaudeSettingsView.Require((CodexGatewayStatus.Text ?? "") == "网关运行中" &&
             (CodexStatusHint.Text ?? "") == "API接入" &&
