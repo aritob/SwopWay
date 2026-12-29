@@ -1823,7 +1823,15 @@ function Save-ProviderSetup($rows, $oldRows, $baseline) {
         if (-not $preCfg.Existed) { throw "找不到 config.toml" }
         $pre = Get-ProviderSaveConfig $rows $oldRows $cfgBase ([string]$preCfg.Text) $true
         $configChanged = -not (Test-StrEq ([string]$pre.Text) ([string]$preCfg.Text))
-        $needsRestart = $configChanged -and (Test-ClientRunning)
+        $saveClientSnap = $null
+        $needsRestart = $false
+        if ($configChanged) {
+            try { $saveClientSnap = Get-ClientProcessSnapshot } catch { $saveClientSnap = $null }
+            if ($null -eq $saveClientSnap -or -not [bool]$saveClientSnap.Valid) {
+                throw '无法核验 Codex 客户端进程身份，已取消保存，未写入任何文件。'
+            }
+            $needsRestart = [bool]$saveClientSnap.Running
+        }
         $apiRestart = $needsRestart -and ($pre.Mode -eq (Get-LiteGatewayModeApiId))
         $credMutation = $pre.Formal -and (
             @(Get-LiteGatewayAffectedSlugsForCredentialChange $oldRows $pre.Rows $pre.Store $pre.Sync.Store).Count -gt 0 -or
@@ -1834,10 +1842,26 @@ function Save-ProviderSetup($rows, $oldRows, $baseline) {
 
         # 2) 只有确实要改 config.toml 且客户端在运行时才关闭它
         if ($needsRestart) {
-            $result.CloseSeconds = Stop-Codex
-            $result.Stopped = $true
-            $didStop = $true
-            if (Test-ClientRunning) { throw "Codex 未能退出，未写入任何文件" }
+            try {
+                $result.CloseSeconds = Stop-Codex $saveClientSnap
+                $result.Stopped = $true
+                $didStop = $true
+            } catch {
+                $stopCode = [string]$_.Exception.Message
+                if ($stopCode -eq 'CLIENT_EXITED') {
+                    # 客户端已自行退出，不标记 didStop，继续重新拍三份快照安全写盘
+                    $needsRestart = $false
+                } elseif ($stopCode -eq 'CLIENT_TIMEOUT') {
+                    throw 'Codex 客户端未在 12 秒内关闭，已取消保存。请先手动关闭 Codex 客户端后重试。'
+                } elseif ($stopCode -eq 'CLIENT_REPLACED') {
+                    throw '检测到新启动的 Codex 客户端，已取消保存。请关闭客户端后重试。'
+                } elseif ($stopCode -eq 'CLIENT_UNVERIFIED') {
+                    throw '无法核验 Codex 客户端进程身份，已取消保存。'
+                } else {
+                    throw
+                }
+            }
+            if ($didStop -and (Test-ClientRunning)) { throw "Codex 未能退出，未写入任何文件" }
         }
 
         # 3) 退出后重新取三份快照

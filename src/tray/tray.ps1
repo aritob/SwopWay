@@ -668,91 +668,71 @@ function Stop-CodexProcessInstance($proc) {
     try { $proc.Kill() } catch { throw "CLIENT_UNVERIFIED" }
 }
 
-# 温和关闭：只对持有主窗口的进程发关闭请求，等它自己退出；超时才强杀
-# 提供 ApprovedSnapshot 时只操作同一 PID + 启动时间的已绑定进程实例；期间
-# 出现新实例则保留新进程并抛出 CLIENT_REPLACED，由直接切换路径中止后续写入和启动。
+# 温和关闭：只对持有主窗口的进程发关闭请求，等它自己退出；超时、无主窗口、身份不可核验或出现新实例时安全取消，绝不强杀。
+# 始终绑定进程快照（未传入时先抓取当前快照），只操作同一 PID + 启动时间的已绑定进程实例。
 function Stop-Codex($ApprovedSnapshot = $null) {
-    if ($null -ne $ApprovedSnapshot) {
-        $sw = [Diagnostics.Stopwatch]::StartNew()
-        $getProcs = { @(Get-CodexProcessCandidates) }
-        $classify = {
-            param($list)
-            $approved = New-Object System.Collections.ArrayList
-            $hasNew = $false
-            $unverified = $false
-            foreach ($p in @($list)) {
-                if (-not $p) { continue }
-                $ticks = Get-ProcessStartTicksSafe $p
-                if ([string]::IsNullOrWhiteSpace($ticks)) { $unverified = $true; continue }
-                if (Test-ClientProcessInSnapshot $ApprovedSnapshot ([int]$p.Id) $ticks) {
-                    [void]$approved.Add($p)
-                } else {
-                    $hasNew = $true
-                }
-            }
-            return @{ Approved = @($approved.ToArray()); HasNew = $hasNew; Unverified = $unverified }
-        }
-        $first = & $classify (& $getProcs)
-        if ($first.Unverified) { throw "CLIENT_UNVERIFIED" }
-        if ($first.HasNew) { throw "CLIENT_REPLACED" }
-        if ($first.Approved.Count -eq 0) { throw "CLIENT_EXITED" }
-
-        $wins = @($first.Approved | Where-Object { try { $_.MainWindowHandle -ne 0 } catch { $false } })
-        if ($wins.Count -gt 0) {
-            foreach ($w in $wins) {
-                $ticks = Get-ProcessStartTicksSafe $w
-                if ([string]::IsNullOrWhiteSpace($ticks)) { throw "CLIENT_UNVERIFIED" }
-                if (-not (Test-ClientProcessInSnapshot $ApprovedSnapshot ([int]$w.Id) $ticks)) { throw "CLIENT_REPLACED" }
-                Close-CodexProcessWindow $w
-            }
-            while ($sw.Elapsed.TotalSeconds -lt 12) {
-                Start-Sleep -Milliseconds 300
-                $cur = & $classify (& $getProcs)
-                if ($cur.Unverified) { throw "CLIENT_UNVERIFIED" }
-                if ($cur.HasNew) { throw "CLIENT_REPLACED" }
-                if ($cur.Approved.Count -eq 0) { break }
-            }
-        } else {
-            Write-TrayLog ("[warn] " + $script:procName + " 没有主窗口可温和关闭，取消切换")
-            throw "CLIENT_TIMEOUT"
-        }
-
-        $leftInfo = & $classify (& $getProcs)
-        if ($leftInfo.Unverified) { throw "CLIENT_UNVERIFIED" }
-        if ($leftInfo.HasNew) { throw "CLIENT_REPLACED" }
-        if ($leftInfo.Approved.Count -gt 0) {
-            Write-TrayLog '[warn] Codex 温和关闭超时，取消切换并保留进程。'
-            throw "CLIENT_TIMEOUT"
-        }
-        $afterInfo = & $classify (& $getProcs)
-        if ($afterInfo.Unverified) { throw "CLIENT_UNVERIFIED" }
-        if ($afterInfo.HasNew) { throw "CLIENT_REPLACED" }
-        return [int]$sw.Elapsed.TotalSeconds
+    if ($null -eq $ApprovedSnapshot) {
+        $snap = $null
+        try { $snap = Get-ClientProcessSnapshot } catch { $snap = $null }
+        if ($null -eq $snap -or -not [bool]$snap.Valid) { throw "CLIENT_UNVERIFIED" }
+        if (-not [bool]$snap.Running) { return 0 }
+        $ApprovedSnapshot = $snap
     }
-
-    $procs = @(Get-Process -Name $script:procName -ErrorAction SilentlyContinue)
-    if ($procs.Count -eq 0) { return 0 }
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $wins = @($procs | Where-Object { $_.MainWindowHandle -ne 0 })
+    $getProcs = { @(Get-CodexProcessCandidates) }
+    $classify = {
+        param($list)
+        $approved = New-Object System.Collections.ArrayList
+        $hasNew = $false
+        $unverified = $false
+        foreach ($p in @($list)) {
+            if (-not $p) { continue }
+            $ticks = Get-ProcessStartTicksSafe $p
+            if ([string]::IsNullOrWhiteSpace($ticks)) { $unverified = $true; continue }
+            if (Test-ClientProcessInSnapshot $ApprovedSnapshot ([int]$p.Id) $ticks) {
+                [void]$approved.Add($p)
+            } else {
+                $hasNew = $true
+            }
+        }
+        return @{ Approved = @($approved.ToArray()); HasNew = $hasNew; Unverified = $unverified }
+    }
+    $first = & $classify (& $getProcs)
+    if ($first.Unverified) { throw "CLIENT_UNVERIFIED" }
+    if ($first.HasNew) { throw "CLIENT_REPLACED" }
+    if ($first.Approved.Count -eq 0) { throw "CLIENT_EXITED" }
+
+    $wins = @($first.Approved | Where-Object { try { $_.MainWindowHandle -ne 0 } catch { $false } })
     if ($wins.Count -gt 0) {
-        foreach ($w in $wins) { try { [void]$w.CloseMainWindow() } catch { } }
+        foreach ($w in $wins) {
+            $ticks = Get-ProcessStartTicksSafe $w
+            if ([string]::IsNullOrWhiteSpace($ticks)) { throw "CLIENT_UNVERIFIED" }
+            if (-not (Test-ClientProcessInSnapshot $ApprovedSnapshot ([int]$w.Id) $ticks)) { throw "CLIENT_REPLACED" }
+            Close-CodexProcessWindow $w
+        }
         while ($sw.Elapsed.TotalSeconds -lt 12) {
             Start-Sleep -Milliseconds 300
-            $alive = @(Get-Process -Name $script:procName -ErrorAction SilentlyContinue |
-                       Where-Object { $_.MainWindowHandle -ne 0 })
-            if ($alive.Count -eq 0) { break }
+            $cur = & $classify (& $getProcs)
+            if ($cur.Unverified) { throw "CLIENT_UNVERIFIED" }
+            if ($cur.HasNew) { throw "CLIENT_REPLACED" }
+            if ($cur.Approved.Count -eq 0) { break }
         }
     } else {
-        Write-TrayLog ("[warn] " + $script:procName + " 没有主窗口可关，直接结束进程")
+        Write-TrayLog ("[warn] " + $script:procName + " 没有主窗口可温和关闭，取消切换")
+        throw "CLIENT_TIMEOUT"
     }
 
-    $left = @(Get-Process -Name $script:procName -ErrorAction SilentlyContinue)
-    if ($left.Count -gt 0) {
-        Write-TrayLog ("[warn] 温和关闭超时，强杀 " + $left.Count + " 个进程")
-        $left | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 1500
+    $leftInfo = & $classify (& $getProcs)
+    if ($leftInfo.Unverified) { throw "CLIENT_UNVERIFIED" }
+    if ($leftInfo.HasNew) { throw "CLIENT_REPLACED" }
+    if ($leftInfo.Approved.Count -gt 0) {
+        Write-TrayLog '[warn] Codex 温和关闭超时，取消切换并保留进程。'
+        throw "CLIENT_TIMEOUT"
     }
+    $afterInfo = & $classify (& $getProcs)
+    if ($afterInfo.Unverified) { throw "CLIENT_UNVERIFIED" }
+    if ($afterInfo.HasNew) { throw "CLIENT_REPLACED" }
     return [int]$sw.Elapsed.TotalSeconds
 }
 
@@ -2261,9 +2241,14 @@ function Stop-ClientBeforeSwitch($Execution, [string]$label, [string]$provider, 
             if ([bool]$snapCheck.Running) { throw "CLIENT_REPLACED" }
         }
     } elseif (Test-ClientRunning) {
-        $closeSeconds = Stop-Codex
-        $didStop = $true
-        if (Test-ClientRunning) { throw "Codex 未能退出，未写入任何文件" }
+        $snapCheck = $null
+        try { $snapCheck = Get-ClientProcessSnapshot } catch { $snapCheck = $null }
+        if ($null -eq $snapCheck -or -not [bool]$snapCheck.Valid) { throw "CLIENT_UNVERIFIED" }
+        if ([bool]$snapCheck.Running) {
+            $closeSeconds = Stop-Codex $snapCheck
+            $didStop = $true
+            if (Test-ClientRunning) { throw "Codex 未能退出，未写入任何文件" }
+        }
     }
     return @{ DidStop = $didStop; CloseSeconds = $closeSeconds }
 }

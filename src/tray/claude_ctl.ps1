@@ -817,6 +817,7 @@ function Invoke-ClaudeDesktopSync([string]$ExpectedEntryId = '', [string]$Expect
     $probe = Invoke-ClaudeBridge $request $false
     if (-not $probe.Ok -or -not $probe.BridgeOk) { return @{ Ok = $false; Error = '无法检查桌面配置同步状态。'; Payload = [string]$probe.RawJson } }
     $state = ($probe.RawJson | ConvertFrom-Json).data
+    $targetEntryId = if ($ExpectedEntryId) { $ExpectedEntryId } else { [string]$state.entry_id }
     if (($ExpectedEntryId -and [string]$state.entry_id -cne $ExpectedEntryId) -or
         ($ExpectedFingerprint -and [string]$state.preview_fingerprint -cne $ExpectedFingerprint)) {
         return @{ Ok = $false; Error = '配置或目标桌面条目在确认后已变化，请刷新预览后重新同步。'; Payload = [string]$probe.RawJson }
@@ -853,8 +854,20 @@ function Invoke-ClaudeDesktopSync([string]$ExpectedEntryId = '', [string]$Expect
     if ($failure) { return @{ Ok = $false; Error = $failure; Payload = [string]$latest.RawJson } }
     if ($restartFailed) { return @{ Ok = $false; Error = '配置已写入，但 Claude 桌面应用未能自动启动，请手动打开。'; Payload = [string]$latest.RawJson } }
     $latestState = ''
-    try { if ($latest.Ok -and $latest.BridgeOk) { $latestState = [string](($latest.RawJson | ConvertFrom-Json).data.status) } } catch { }
-    if ($latestState -eq 'in_sync') { return @{ Ok = $true; Message = 'Claude 桌面应用配置已确认同步。'; Payload = [string]$latest.RawJson } }
+    $latestEntryId = ''
+    try {
+        if ($latest.Ok -and $latest.BridgeOk) {
+            $latestData = ($latest.RawJson | ConvertFrom-Json).data
+            $latestState = [string]$latestData.status
+            $latestEntryId = [string]$latestData.entry_id
+        }
+    } catch { }
+    if ($latestState -eq 'in_sync' -and (-not $targetEntryId -or $latestEntryId -ceq $targetEntryId)) {
+        return @{ Ok = $true; Message = 'Claude 桌面应用配置已确认同步。'; Payload = [string]$latest.RawJson }
+    }
+    if ($latestState -eq 'in_sync') {
+        return @{ Ok = $false; Error = '原目标条目已写入，但检测到当前启用条目已变更，请刷新核对。'; Payload = [string]$latest.RawJson }
+    }
     if ($latestState -eq 'out_of_sync') { return @{ Ok = $false; Error = '配置已写入，但复查仍有差异，请刷新核对。'; Payload = [string]$latest.RawJson } }
     return @{ Ok = $false; Error = '配置已写入，但无法确认最终同步状态，请刷新核对。'; Payload = [string]$latest.RawJson }
 }

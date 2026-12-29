@@ -6769,13 +6769,14 @@ Run-Case "T39" {
     Assert-True ($claudeXaml.Contains($testLabel) -and $codexXaml.Contains($testLabel)) 'T39 both provider menus expose connection test'
     $syncImpl = (Get-Command Invoke-ClaudeDesktopSync).ScriptBlock
     $script:syncState = 'in_sync'; $script:syncSteps = New-Object System.Collections.ArrayList
-    $script:syncStopCode = ''; $script:claudeConfigLibraryDir = $null; $script:syncAfter = 'in_sync'; $script:restartFail = $false; $script:syncArgs = $null
+    $script:syncStopCode = ''; $script:claudeConfigLibraryDir = $null; $script:syncAfter = 'in_sync'; $script:syncAfterEntry = 'entry'; $script:restartFail = $false; $script:syncArgs = $null
     function Invoke-ClaudeBridge($request, $mutation) {
         $doc = $request | ConvertFrom-Json
         [void]$script:syncSteps.Add([string]$doc.action)
         if ($doc.action -eq 'sync_desktop_entry') { $script:syncArgs = $doc.args; $script:syncState = $script:syncAfter }
         if ($script:syncState -eq 'unreadable') { return @{ Ok = $false; BridgeOk = $false; RawJson = '' } }
-        $data = @{ status = $script:syncState; can_sync = $true; summary = 'fixture'; entry_id = 'entry'; preview_fingerprint = ('a' * 64) }
+        $respEntry = if ($script:syncSteps.Count -gt 1 -and $doc.action -eq 'get_desktop_sync') { [string]$script:syncAfterEntry } else { 'entry' }
+        $data = @{ status = $script:syncState; can_sync = $true; summary = 'fixture'; entry_id = $respEntry; preview_fingerprint = ('a' * 64) }
         return @{ Ok = $true; BridgeOk = $true; RawJson = (@{ ok = $true; data = $data } | ConvertTo-Json -Compress) }
     }
     function Get-ClaudeDesktopAppInfo { return @{ ExePath = 'fixture' } }
@@ -6794,11 +6795,15 @@ Run-Case "T39" {
     Assert-True ($script:syncArgs.expected_entry_id -eq 'entry' -and $script:syncArgs.expected_fingerprint -eq ('a' * 64)) 'T39 preview fingerprint forwarded'
     $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $result = & $syncImpl 'other' ('a' * 64)
     Assert-True (-not $result.Ok -and -not $script:syncSteps.Contains('stop')) 'T39 stale preview is rejected before close'
-    foreach ($after in @('out_of_sync', 'unreadable')) {
-        $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $script:syncAfter = $after
+    foreach ($after in @('out_of_sync', 'unreadable', 'no_entry')) {
+        $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $script:syncAfter = $after; $script:syncAfterEntry = 'entry'
         $result = & $syncImpl 'entry' ('a' * 64)
         Assert-True (-not $result.Ok -and $result.Error.Length -gt 5) ('T39 post-write status fails safely: ' + $after)
     }
+    $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $script:syncAfter = 'in_sync'; $script:syncAfterEntry = 'other-entry'
+    $result = & $syncImpl 'entry' ('a' * 64)
+    Assert-True (-not $result.Ok -and $result.Error.Length -gt 5) 'T39 post-write switched entry_id is never reported as confirmed sync'
+    $script:syncAfterEntry = 'entry'
     $script:syncSteps.Clear(); $script:syncState = 'out_of_sync'; $script:syncAfter = 'in_sync'; $script:restartFail = $true
     $result = & $syncImpl 'entry' ('a' * 64)
     Assert-True (-not $result.Ok -and $result.Error.Length -gt 5) 'T39 restart failure reported after successful write'
@@ -7073,6 +7078,132 @@ Run-Case "T42" {
     } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
     $workflow = [IO.File]::ReadAllText((Join-Path $projectRoot '.github\workflows\ci.yml'))
     Assert-True ($workflow.Contains("'T42'") -and -not $workflow.Contains("'T38','T39'") -and -not $workflow.Contains("'T40','T41'")) 'T42 CI includes source-only case and excludes binary-dependent cases'
+
+    # PLAN033: no-snapshot force-kill path removed from tray.ps1 / settings.ps1.
+    $traySrc = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\tray\tray.ps1'))
+    $settingsSrc = [IO.File]::ReadAllText((Join-Path $projectRoot 'src\tray\settings.ps1'))
+    Assert-True ($traySrc -notmatch 'Stop-Process\s+-Force') 'T42 tray.ps1 has no Stop-Process -Force fallback'
+    Assert-True ($settingsSrc -notmatch 'Stop-Process\s+-Force') 'T42 settings.ps1 has no Stop-Process -Force fallback'
+
+    # PLAN033: production Stop-Codex called with NO snapshot captures a snapshot
+    # and never force-kills on invalid/unreadable/windowless/replaced/timeout.
+    $origGetSnap = (Get-Command Get-ClientProcessSnapshot).ScriptBlock
+    $tOld = New-Object System.DateTime(2026, 2, 1, 0, 0, 0, [System.DateTimeKind]::Utc)
+    $tNew = $tOld.AddSeconds(2)
+    $pWin = [pscustomobject]@{ Id = 8123; StartTime = $tOld; MainWindowHandle = [IntPtr]1 }
+    $pNoWin = [pscustomobject]@{ Id = 8123; StartTime = $tOld; MainWindowHandle = [IntPtr]::Zero }
+    $pReplaced = [pscustomobject]@{ Id = 8123; StartTime = $tNew; MainWindowHandle = [IntPtr]1 }
+    $pBadTime = [pscustomobject]@{ Id = 8123; StartTime = $null; MainWindowHandle = [IntPtr]1 }
+    $winTicks = Get-ProcessStartTicksSafe $pWin
+    $snapValidWin = @{ Running = $true; Valid = $true; Key = ('ChatGPT|8123:' + $winTicks); Processes = @(@{ Id = 8123; StartTicks = $winTicks; MainWindow = $true }) }
+    $snapValidNoWin = @{ Running = $true; Valid = $true; Key = ('ChatGPT|8123:' + $winTicks); Processes = @(@{ Id = 8123; StartTicks = $winTicks; MainWindow = $false }) }
+    $snapInvalid = @{ Running = $false; Valid = $false; Key = ''; Processes = @() }
+    $snapStopped = @{ Running = $false; Valid = $true; Key = 'not-running'; Processes = @() }
+    $script:t42MockSnap = $snapInvalid
+    function Get-ClientProcessSnapshot { return $script:t42MockSnap }
+    try {
+        $script:procStub.Closed.Clear(); $script:procStub.Killed.Clear(); $script:procStub.OnClose = $null
+        $script:t42MockSnap = $snapInvalid
+        $err = ''
+        try { $null = & $script:productionStopCodex } catch { $err = [string]$_.Exception.Message }
+        Assert-True ($err -eq 'CLIENT_UNVERIFIED' -and $script:procStub.Killed.Count -eq 0) 'T42 no-arg Stop-Codex rejects invalid snapshot'
+
+        $script:t42MockSnap = $snapStopped
+        $secStopped = & $script:productionStopCodex
+        Assert-True ([int]$secStopped -eq 0 -and $script:procStub.Closed.Count -eq 0 -and $script:procStub.Killed.Count -eq 0) 'T42 no-arg Stop-Codex returns 0 when not running'
+
+        $script:procStub.Closed.Clear(); $script:procStub.Killed.Clear()
+        $script:t42MockSnap = $snapValidNoWin
+        $script:procStub.Candidates = @($pNoWin)
+        $err = ''
+        try { $null = & $script:productionStopCodex } catch { $err = [string]$_.Exception.Message }
+        Assert-True ($err -eq 'CLIENT_TIMEOUT' -and $script:procStub.Closed.Count -eq 0 -and $script:procStub.Killed.Count -eq 0) 'T42 no-arg Stop-Codex cancels windowless client without kill'
+
+        $script:procStub.Closed.Clear(); $script:procStub.Killed.Clear()
+        $script:t42MockSnap = $snapValidWin
+        $script:procStub.Candidates = @($pBadTime)
+        $err = ''
+        try { $null = & $script:productionStopCodex } catch { $err = [string]$_.Exception.Message }
+        Assert-True ($err -eq 'CLIENT_UNVERIFIED' -and $script:procStub.Killed.Count -eq 0) 'T42 no-arg Stop-Codex cancels unreadable start time without kill'
+
+        $script:procStub.Closed.Clear(); $script:procStub.Killed.Clear()
+        $script:t42MockSnap = $snapValidWin
+        $script:procStub.Candidates = @($pWin)
+        $script:procStub.OnClose = { param($p) $script:procStub.Candidates = @($pReplaced) }
+        $err = ''
+        try { $null = & $script:productionStopCodex } catch { $err = [string]$_.Exception.Message }
+        Assert-True ($err -eq 'CLIENT_REPLACED' -and $script:procStub.Closed.Count -eq 1 -and $script:procStub.Killed.Count -eq 0) 'T42 no-arg Stop-Codex detects replaced same-PID instance without kill'
+
+        $script:procStub.Closed.Clear(); $script:procStub.Killed.Clear(); $script:procStub.OnClose = $null
+        $script:t42MockSnap = $snapValidWin
+        $script:procStub.Candidates = @($pWin)
+        $err = ''
+        try { $null = & $script:productionStopCodex } catch { $err = [string]$_.Exception.Message }
+        Assert-True ($err -eq 'CLIENT_TIMEOUT' -and $script:procStub.Killed.Count -eq 0) 'T42 no-arg Stop-Codex times out resistant window without kill'
+    } finally {
+        Set-Item -Path Function:\Get-ClientProcessSnapshot -Value $origGetSnap
+        $script:procStub.OnClose = $null
+    }
+
+    # PLAN033: Save-ProviderSetup / Invoke-NativeSettingsSave cancel safely and preserve drafts.
+    $origStopStub = (Get-Command Stop-Codex).ScriptBlock
+    $script:t42ThrowStop = ''
+    function Stop-Codex {
+        param($ApprovedSnapshot = $null)
+        $script:test.StopCalls++
+        if ($null -ne $ApprovedSnapshot) { $script:test.LastStopSnapshot = $ApprovedSnapshot }
+        if ($script:t42ThrowStop) {
+            if ($script:t42ThrowStop -eq 'CLIENT_EXITED') { $script:test.Running = $false }
+            throw $script:t42ThrowStop
+        }
+        return 0
+    }
+    try {
+        foreach ($stopCode in @('CLIENT_TIMEOUT', 'CLIENT_REPLACED', 'CLIENT_UNVERIFIED')) {
+            $saveFx = Initialize-Case ('T42-save-' + $stopCode)
+            $cfgBefore = [IO.File]::ReadAllText($cfg)
+            $script:test.Running = $true
+            $script:test.SnapshotInvalid = $false
+            $script:test.StopCalls = 0
+            $script:test.StartCalls = 0
+            $script:t42ThrowStop = $stopCode
+            $sess = New-NativeSettingsSession 'openai' '' '' 'missing'
+            $draft = @($sess.Payload.rows | ForEach-Object { $_ })
+            $draft[0].baseUrl = 'https://changed.example.test/v1'
+            $saveReply = Invoke-NativeSettingsSave $sess $draft
+            Assert-True (-not $saveReply.ok -and -not $saveReply.close) ('T42 save preserves draft on ' + $stopCode)
+            Assert-True ($script:test.StopCalls -eq 1 -and $script:test.StartCalls -eq 0) ('T42 save does not relaunch on ' + $stopCode)
+            Assert-True ([IO.File]::ReadAllText($cfg) -eq $cfgBefore) ('T42 save writes zero bytes on ' + $stopCode)
+        }
+        $saveFx = Initialize-Case 'T42-save-invalid-snap'
+        $cfgBefore = [IO.File]::ReadAllText($cfg)
+        $script:test.Running = $true
+        $script:test.SnapshotInvalid = $true
+        $script:test.StopCalls = 0
+        $script:test.StartCalls = 0
+        $script:t42ThrowStop = ''
+        $sess = New-NativeSettingsSession 'openai' '' '' 'missing'
+        $draft = @($sess.Payload.rows | ForEach-Object { $_ })
+        $draft[0].baseUrl = 'https://changed.example.test/v1'
+        $saveReply = Invoke-NativeSettingsSave $sess $draft
+        Assert-True (-not $saveReply.ok -and -not $saveReply.close -and $script:test.StopCalls -eq 0 -and $script:test.StartCalls -eq 0) 'T42 save cancels before stop when snapshot invalid'
+        Assert-True ([IO.File]::ReadAllText($cfg) -eq $cfgBefore) 'T42 save invalid snapshot writes zero bytes'
+
+        $saveFx = Initialize-Case 'T42-save-exited'
+        $script:test.Running = $true
+        $script:test.SnapshotInvalid = $false
+        $script:test.StopCalls = 0
+        $script:t42ThrowStop = 'CLIENT_EXITED'
+        $exitedRows = @($saveFx.Rows | ForEach-Object { $_ })
+        $exitedRows[0].BaseUrl = 'https://changed-exited.example.test/v1'
+        $exitedRes = Save-ProviderSetup $exitedRows $saveFx.Rows $saveFx.Baseline
+        Assert-True ($exitedRes.ConfigChanged -and -not $exitedRes.Stopped -and $script:test.StopCalls -eq 1) 'T42 save continues cleanly without marking Stopped on CLIENT_EXITED'
+    } finally {
+        Set-Item -Path Function:\Stop-Codex -Value $origStopStub
+        $script:test.SnapshotInvalid = $false
+        $script:test.Running = $false
+        $script:t42ThrowStop = ''
+    }
 }
 
 # ---------------------------------------------------------------- summary

@@ -7,7 +7,7 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Windows CI](https://github.com/aritob/lite-gateway-for-ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/aritob/lite-gateway-for-ai-agent/actions/workflows/ci.yml)
 
-**v2.24 下载**：[安装包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24/LiteGateway-Setup-v2.24-x64.exe) · [便携包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24/LiteGateway-Portable-v2.24-win-x64.zip) · [SHA-256 校验清单](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24/SHA256SUMS-v2.24.txt) · [全部发布版本](https://github.com/aritob/lite-gateway-for-ai-agent/releases)
+**v2.24.1 下载**：[安装包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24.1/LiteGateway-Setup-v2.24.1-x64.exe) · [便携包](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24.1/LiteGateway-Portable-v2.24.1-win-x64.zip) · [SHA-256 校验清单](https://github.com/aritob/lite-gateway-for-ai-agent/releases/download/v2.24.1/SHA256SUMS-v2.24.1.txt) · [全部发布版本](https://github.com/aritob/lite-gateway-for-ai-agent/releases)
 
 ## 界面预览
 
@@ -43,7 +43,7 @@
   - **Codex**：配置保存后通过配置代次热切换加载；切换到「API接入」或「ChatGPT账号登录」以及部分客户端变更后，需按界面状态提示核对是否已加载并完成客户端切换。
 - **连接测试与写后保护**：双端均支持后台发送真实请求（发送前提示可能计费），并对 HTTP 2xx 响应执行有界正文校验与中文错误分类；Claude 桌面条目同步采用预览指纹校验、写后复查分级反馈与同条目最近 3 份备份轮转。
 - **原生 Windows 11 体验**：Mica 深浅色主题自适应、左侧导航设置中心（`主页` / `Claude Code` / `Codex`）、对称右键托盘菜单（两侧均含三级「运行模式」子菜单、置顶与 `Esc` 收起）以及可在设置中静音的桌面通知；提供免管理员安装的 Inno Setup 安装包与便携包，支持 Claude Code 首次启动零命令行初始化主口令及主页一键管理开机自启动与快捷方式。
-- **统一的界面与后台控制架构**：WinUI 3 界面仅承担展示与交互，配置读写、日志打开、切换超时兜底与网关控制由后台宿主统一调度。
+- **统一的界面与后台控制架构**：WinUI 3 负责界面展示、交互、等待超时提示与状态刷新，托盘宿主统一调度配置读写、日志打开与网关控制。
 
 ## 系统架构概览
 
@@ -76,11 +76,11 @@ runtime/gateway/lite-gateway.exe
 
 ### 下载与安装
 
-从 [GitHub Releases](https://github.com/aritob/lite-gateway-for-ai-agent/releases) 下载对应版本的发布包（当前 `v2.24`）：
+从 [GitHub Releases](https://github.com/aritob/lite-gateway-for-ai-agent/releases) 下载对应版本的发布包（当前 `v2.24.1`）：
 
-- **安装包（推荐）**：`LiteGateway-Setup-v2.24-x64.exe`（默认安装至用户目录，无需管理员权限）
-- **便携包**：`LiteGateway-Portable-v2.24-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
-- **校验清单**：`SHA256SUMS-v2.24.txt`（用于核对下载文件的 SHA-256）
+- **安装包（推荐）**：`LiteGateway-Setup-v2.24.1-x64.exe`（默认安装至用户目录，无需管理员权限）
+- **便携包**：`LiteGateway-Portable-v2.24.1-win-x64.zip`（解压后直接运行 `LiteGateway.exe`）
+- **校验清单**：`SHA256SUMS-v2.24.1.txt`（用于核对下载文件的 SHA-256）
 
 ### 首次配置流程
 
@@ -152,11 +152,13 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\Build-Inst
 ```
 
 产物输出至 `dist/`（已被 `.gitignore` 排除，不入库）：
-- `dist\LiteGateway-Setup-v2.24-x64.exe`
-- `dist\LiteGateway-Portable-v2.24-win-x64.zip`
-- `dist\SHA256SUMS-v2.24.txt`
+- `dist\LiteGateway-Setup-v2.24.1-x64.exe`
+- `dist\LiteGateway-Portable-v2.24.1-win-x64.zip`
+- `dist\SHA256SUMS-v2.24.1.txt`
 
 ### 运行全量测试
+
+运行前请先退出当前用户会话中正在运行的 Lite Gateway 托盘（`T19`、`T40`、`T42` 包含单实例与防并发恢复互斥校验）。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\Run-AllTests.ps1 -Python <python.exe>
