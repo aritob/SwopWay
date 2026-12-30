@@ -35,10 +35,10 @@ Require (-not $official.Text.Contains([string]$official.Sync.Store.ControlToken)
 $script:fixtureMode = 'api'
 $script:fixtureStore = @{ Exists = $true; Valid = $true; LocalToken = $localFixture; ControlToken = $controlFixture;
     Credentials = @{ fixture = @{ BaseUrl = 'https://example.test/v1'; Token = $providerFixture } } }
-$api = Get-ProviderSaveConfig $rows @() 'model_provider = "lite_gateway"' 'model_provider = "lite_gateway"' $true
+$api = Get-ProviderSaveConfig $rows @() 'model_provider = "swopway"' 'model_provider = "swopway"' $true
 Require ([bool]$api.Formal) 'API mode must be formal.'
 Require (-not $api.Text.Contains($providerFixture) -and -not $api.Text.Contains($controlFixture)) 'API TOML contains a protected credential.'
-$sections = @(Get-ConfigSections $api.Text | Where-Object { $_.Name -eq 'model_providers.lite_gateway' })
+$sections = @(Get-ConfigSections $api.Text | Where-Object { $_.Name -eq 'model_providers.swopway' })
 Require ($sections.Count -eq 1) 'API TOML must contain exactly one gateway section.'
 $body = $api.Text.Substring($sections[0].HeaderEnd, $sections[0].End - $sections[0].HeaderEnd)
 Require ($body.Contains($localFixture)) 'Gateway section must contain the local loopback token.'

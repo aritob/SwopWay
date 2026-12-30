@@ -1,14 +1,22 @@
 ﻿param([string]$InstallRoot = '', [string]$LocalAppData = '', [string]$CodexHome = '', [switch]$Silent)
 $ErrorActionPreference = 'Stop'
 $restoreMutex = $null; $mutexOwned = $false
+$legacyMutex = $null; $legacyOwned = $false
 try {
     $created = $false
-    $restoreMutex = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$created)
+    $restoreMutex = New-Object Threading.Mutex($true, 'Local\SwopWay', [ref]$created)
     if (-not $created) {
-        if (-not $Silent) { Write-Output '请先退出 Lite Gateway 托盘，然后重试恢复。' }
+        if (-not $Silent) { Write-Output '请先退出 SwopWay 托盘，然后重试恢复。' }
         exit 1
     }
     $mutexOwned = $true
+    $legacyCreated = $false
+    $legacyMutex = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$legacyCreated)
+    if (-not $legacyCreated) {
+        if (-not $Silent) { Write-Output '请先退出 SwopWay 托盘，然后重试恢复。' }
+        exit 1
+    }
+    $legacyOwned = $true
     if (-not $InstallRoot) { $InstallRoot = Split-Path $PSScriptRoot -Parent }
     $lgInstallRoot = [IO.Path]::GetFullPath($InstallRoot)
     if ($LocalAppData) { $env:LOCALAPPDATA = [IO.Path]::GetFullPath($LocalAppData) }
@@ -44,5 +52,6 @@ try {
     if (-not $Silent) { Write-Output '恢复未完成，请检查配置并重试。' }
     exit 1
 } finally {
+    if ($legacyMutex) { if ($legacyOwned) { try { $legacyMutex.ReleaseMutex() } catch { } }; $legacyMutex.Dispose() }
     if ($restoreMutex) { if ($mutexOwned) { try { $restoreMutex.ReleaseMutex() } catch { } }; $restoreMutex.Dispose() }
 }

@@ -62,7 +62,7 @@ Invoke-Step 'Codex credential policy' { & powershell.exe -NoProfile -ExecutionPo
 Invoke-Step 'Claude Python tests' { & $Python -B -m unittest discover -s tests\python\claude }
 Invoke-Step 'Claude standalone test isolation' { & $Python -B tests\Verify-ClaudeTestIsolation.py }
 Invoke-Step 'Codex Python tests' { & $Python -B -m unittest discover -s tests\python\codex }
-Invoke-Step 'Host regression T01-T42' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-CodexTests.ps1 }
+Invoke-Step 'Host regression T01-T43' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-CodexTests.ps1 }
 Invoke-Step 'Desktop reload self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-DesktopProviderReload.ps1 -Mode SelfTest }
 Invoke-Step 'Gateway hot-switch self-test' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Measure-LiteGatewayHotSwitch.ps1 -Mode SelfTest }
 Invoke-Step 'Claude controller safety and proxy' { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Verify-ClaudeController.ps1 }
@@ -71,7 +71,7 @@ Invoke-Step 'Claude desktop lifecycle and snapshot safety' {
     else { Write-Host 'SKIP: Claude desktop lifecycle requires an interactive desktop session.' }
 }
 Invoke-Step 'Native UI three self-tests' {
-    $exe = Join-Path $root 'runtime\ui\LiteGateway.NativeUi.exe'
+    $exe = Join-Path $root 'runtime\ui\SwopWay.NativeUi.exe'
     foreach ($mode in @('light','dark','compact')) {
         $out = Join-Path $testRoot ($mode + '.out'); $err = Join-Path $testRoot ($mode + '.err')
         $args = if ($mode -eq 'compact') { @('--self-test','--preview-theme=light','--preview-size=compact') } else { @('--self-test',('--preview-theme=' + $mode)) }

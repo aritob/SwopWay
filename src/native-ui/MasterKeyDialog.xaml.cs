@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml.Controls;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed partial class MasterKeyDialog : ContentDialog
 {

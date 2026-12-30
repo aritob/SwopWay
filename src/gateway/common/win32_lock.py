@@ -61,7 +61,7 @@ def current_user_sid() -> str:
 
 def store_mutex_name(store: str | Path, sid: str | None = None) -> str:
     identity = ((sid if sid is not None else current_user_sid()) + os.path.normcase(str(store))).encode()
-    return "Global\\LiteGateway-" + hashlib.sha256(identity).hexdigest()
+    return "Global\\SwopWay-" + hashlib.sha256(identity).hexdigest()
 
 
 class NamedMutex:

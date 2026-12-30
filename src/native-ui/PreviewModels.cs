@@ -1,4 +1,4 @@
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 // Display-only rows. Existing credentials are represented by a boolean, never a key.
 public sealed class PreviewModel(

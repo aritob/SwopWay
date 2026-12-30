@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed class BridgeError
 {

@@ -377,7 +377,7 @@ function Set-Workspace([string]$name) {
     $script:templateFile = Join-Path $srcDir "model-template.json"
 
     $script:procName = "ChatGPT"
-    $script:appName = "Lite Gateway for AI Agent"
+    $script:appName = "SwopWay"
     $script:builtinProviders = @("openai")
     $script:testHooks = $null
     $script:writeBlocked = $false
@@ -2009,7 +2009,7 @@ Run-Case "T16" {
     Assert-True ([bool]$snap.Items[0].Checked) "current provider checked"
     Assert-True (-not [bool]$snap.Items[1].Checked) "other provider not checked"
     Assert-True ([string]$snap.Items[0].Provider -eq "openai") "provider id carried"
-    Assert-True ($script:ni.Text -eq "Lite Gateway for AI Agent") "official tooltip stays fixed app name"
+    Assert-True ($script:ni.Text -eq "SwopWay") "official tooltip stays fixed app name"
 
     # A provider missing its config section is disabled with a reason.
     $broken = (New-ConfigText "openai" "gpt-6.3-astra").Replace("[model_providers.deepseek]", "[model_providers.deepseek_off]")
@@ -2231,7 +2231,7 @@ Run-Case "T16" {
     $rows[2].Label = "BigModel (login)"
     Write-Utf8 $script:providersFile (ConvertTo-JsonPrettyText (ConvertTo-ProviderDocument $rows))
     $snap = Get-MenuSnapshot
-    Assert-True ($script:ni.Text -eq "Lite Gateway for AI Agent") "official tooltip stays fixed app name without OpenAI row"
+    Assert-True ($script:ni.Text -eq "SwopWay") "official tooltip stays fixed app name without OpenAI row"
     Assert-True (@($snap.Items | Where-Object { [string]$_.Label -eq "DeepSeek (login)" -and [string]$_.Provider -eq "deepseek" }).Count -eq 1) "snapshot keeps custom label with provider id"
 
     $script:nativeShownRequest = 20
@@ -2821,7 +2821,7 @@ Run-Case "T17" {
     $mmPending = @($snapPending.Items | Where-Object { [string]$_.Provider -eq "deepseek" })[0]
     Assert-True (-not [bool]$mmPending.Checked) "pending target is unchecked after write"
     Assert-True (([string]$mmPending.Reason).Contains($pendingWord)) "pending target reason mentions pending state"
-    Assert-True ([string]$script:ni.Text -eq "Lite Gateway for AI Agent") "tray tooltip stays fixed app name during pending"
+    Assert-True ([string]$script:ni.Text -eq "SwopWay") "tray tooltip stays fixed app name during pending"
     $dispPending = Get-DisplayProviderState
     Assert-True ([string]$dispPending.CurrentProvider -eq "" -and [string]$dispPending.PendingProvider -eq "deepseek") "settings display state uses pending source"
     $settingsPending = New-NativeSettingsSession ([string]$dispPending.CurrentProvider) ([string]$dispPending.PendingProvider) ([string]$dispPending.PendingReason)
@@ -3139,7 +3139,7 @@ Run-Case "T17" {
     Assert-True (Test-Path -LiteralPath $corruptPath) "corrupt pending file is preserved"
     Assert-True ((Get-FileSha256 $corruptPath) -eq $corruptHash) "corrupt pending file bytes unchanged"
     $snapCorrupt = Get-MenuSnapshot
-    Assert-True ([string]$script:ni.Text -eq "Lite Gateway for AI Agent") "corrupt tooltip stays fixed app name"
+    Assert-True ([string]$script:ni.Text -eq "SwopWay") "corrupt tooltip stays fixed app name"
     foreach ($entry in @($snapCorrupt.Items)) {
         Assert-True (-not [bool]$entry.Checked) "corrupt state unchecks every menu item"
         Assert-True (-not [bool]$entry.Enabled) "corrupt state disables every menu item"
@@ -3206,7 +3206,7 @@ Run-Case "T17" {
     $mmConflictPending = @($snapConflictPending.Items | Where-Object { [string]$_.Provider -eq "deepseek" })[0]
     Assert-True (-not [bool]$mmConflictPending.Checked) "version conflict leaves target unchecked"
     Assert-True (([string]$mmConflictPending.Reason).Contains($pendingWord)) "version conflict menu item shared state"
-    Assert-True ([string]$script:ni.Text -eq "Lite Gateway for AI Agent") "version conflict tooltip stays fixed app name"
+    Assert-True ([string]$script:ni.Text -eq "SwopWay") "version conflict tooltip stays fixed app name"
     $dispConflictPending = Get-DisplayProviderState
     Assert-True ([string]$dispConflictPending.PendingStatus -eq "valid" -and [string]$dispConflictPending.PendingProvider -eq "deepseek") "version conflict display state stays pending"
     $setConflictPending = New-NativeSettingsSession ([string]$dispConflictPending.CurrentProvider) ([string]$dispConflictPending.PendingProvider) ([string]$dispConflictPending.PendingReason) ([string]$dispConflictPending.PendingStatus)
@@ -3510,7 +3510,7 @@ Run-Case "T17" {
     Assert-True (([string]$directDeep.Reason).Contains($pendingWord)) "direct pending target names pending state"
     $savedWord = Chars @(0x914D, 0x7F6E, 0x5DF2, 0x4FDD, 0x5B58)
     Assert-True (([string]$directDeep.Reason).Contains($savedWord)) "direct pending target shows saved-config reason"
-    Assert-True ([string]$script:ni.Text -eq "Lite Gateway for AI Agent") "direct pending tooltip stays fixed app name"
+    Assert-True ([string]$script:ni.Text -eq "SwopWay") "direct pending tooltip stays fixed app name"
     $dispDirect = Get-DisplayProviderState
     Assert-True ([string]$dispDirect.CurrentProvider -eq "" -and [string]$dispDirect.PendingProvider -eq "deepseek") "direct pending display state clears current and names target"
     $settingsDirect = New-NativeSettingsSession ([string]$dispDirect.CurrentProvider) ([string]$dispDirect.PendingProvider) ([string]$dispDirect.PendingReason) ([string]$dispDirect.PendingStatus)
@@ -3547,7 +3547,7 @@ Run-Case "T17" {
     $snapAfterNext = Get-MenuSnapshot
     $glmAfterNext = @($snapAfterNext.Items | Where-Object { [string]$_.Provider -eq "glm" })[0]
     Assert-True ([bool]$glmAfterNext.Checked) "normal switch after direct pending restores check on new target"
-    Assert-True ([string]$script:ni.Text -eq "Lite Gateway for AI Agent") "normal switch keeps fixed app tooltip"
+    Assert-True ([string]$script:ni.Text -eq "SwopWay") "normal switch keeps fixed app tooltip"
     $dispAfterNext = Get-DisplayProviderState
     Assert-True ([string]$dispAfterNext.CurrentProvider -eq "glm" -and [string]$dispAfterNext.PendingProvider -eq "") "normal switch after direct pending clears display pending state"
 
@@ -3793,11 +3793,11 @@ Run-Case "T17" {
     Assert-True ([string]$resApi.Outcome -eq "Applied") ("api mode switch applied: " + [string]$resApi.Outcome + " / " + [string]$resApi.Reason)
     Assert-True ($script:gwStub.Started -eq 1) "gateway started before config commit"
     $cfgText = Read-Text $script:cfg
-    Assert-True (Test-TopLevelValue $cfgText "model_provider" "lite_gateway") "api mode sets lite_gateway provider"
+    Assert-True (Test-TopLevelValue $cfgText "model_provider" "swopway") "api mode sets lite_gateway provider"
     Assert-True ((Test-TopLevelValue $cfgText "model" "deepseek-flash")) "api mode picks available third-party model"
     Assert-True (Test-TopLevelValue $cfgText "web_search" "disabled") "api mode disables hosted web search"
     $catAssign = Get-LiteGatewayTopLevelAssignment $cfgText "model_catalog_json"
-    Assert-True ([bool]$catAssign.Present -and ([string]$catAssign.Raw -like "*lite-gateway-models.json*")) "api mode points model_catalog_json at projection"
+    Assert-True ([bool]$catAssign.Present -and ([string]$catAssign.Raw -like "*swopway-models.json*")) "api mode points model_catalog_json at projection"
     Assert-True ((([regex]::Matches($cfgText, '(?m)^[ \t]*experimental_bearer_token[ \t]*=')).Count) -eq 1) "only lite_gateway section carries local token"
     Assert-True ($cfgText -notmatch "sk-ds" -and $cfgText -notmatch "sk-glm" -and $cfgText -notmatch "sk-mm") "migrated provider tokens removed from config"
     $readStore = Read-LiteGatewaySecureStore
@@ -3805,12 +3805,12 @@ Run-Case "T17" {
     Assert-True ([string]$readStore.Credentials["deepseek"].Token -eq "sk-ds") "deepseek token migrated"
     Assert-True ([string]$readStore.Credentials["glm"].Token -eq "sk-glm") "glm token migrated"
     Assert-True ((Read-Text (Get-LiteGatewaySecurePath)) -notmatch "sk-ds") "secure.json has no plaintext token"
-    $gwSection = Get-ProviderSectionValues $cfgText "lite_gateway"
+    $gwSection = Get-ProviderSectionValues $cfgText "swopway"
     Assert-True ([string]$gwSection.base_url -eq "http://127.0.0.1:4200/v1") "lite_gateway fixed base URL"
     Assert-True ([string]$gwSection.token -eq [string]$readStore.LocalToken) "lite_gateway uses local token"
-    $gwBody = Get-ProviderSectionBody $cfgText "lite_gateway"
+    $gwBody = Get-ProviderSectionBody $cfgText "swopway"
     Assert-True ($gwBody -match 'requires_openai_auth = false' -and $gwBody -match 'wire_api = "responses"') "lite_gateway protocol flags"
-    Assert-True ($gwBody -match 'name = "Lite Gateway for Codex"') "lite_gateway name uses product name"
+    Assert-True ($gwBody -match 'name = "SwopWay"') "lite_gateway name uses product name"
     $projText = Read-Text (Get-LiteGatewayCatalogPath)
     $projDoc = ConvertFrom-JsonSafe $projText
     $projSlugs = @(@($projDoc["models"]) | ForEach-Object { [string]$_["slug"] })
@@ -3850,7 +3850,7 @@ Run-Case "T17" {
     Assert-True (Test-TopLevelValue $offCfg "model" "gpt-6.3-astra") "official switch restores official model"
     Assert-True (-not (Get-LiteGatewayTopLevelAssignment $offCfg "model_catalog_json").Present) "official switch removes managed catalog key"
     Assert-True (-not (Get-LiteGatewayTopLevelAssignment $offCfg "web_search").Present) "official switch restores absent web_search"
-    Assert-True (-not (Test-ProviderSection $offCfg "lite_gateway")) "official switch removes lite_gateway section"
+    Assert-True (-not (Test-ProviderSection $offCfg "swopway")) "official switch removes lite_gateway section"
     Assert-True ($offCfg -notmatch "experimental_bearer_token") "official mode emits no third-party or local token"
     Assert-True ($script:gwStub.Stopped -ge 1) "official switch stops gateway after commit"
     $snapOff = Get-MenuSnapshot
@@ -3928,7 +3928,7 @@ Run-Case "T17" {
         $script:testHooks = @{
             GatewayRuntime = {
                 if ($script:gwStub.Running) {
-                    return @{ Exists = $true; Valid = $true; Pid = 4242; StartTicks = "1"; ExePath = "C:\gw\lite-gateway.exe"; UserSid = "S-1-5-test"; Version = "0.2.0"; InstanceId = "inst-stub"; Generation = [int](Get-LiteGatewayCurrentGeneration); Port = 4200; PipeName = "pipe-stub"; Preflight = $false; Ready = $true; Process = $null }
+                    return @{ Exists = $true; Valid = $true; Pid = 4242; StartTicks = "1"; ExePath = "C:\gw\swopway-gateway.exe"; UserSid = "S-1-5-test"; Version = "0.2.0"; InstanceId = "inst-stub"; Generation = [int](Get-LiteGatewayCurrentGeneration); Port = 4200; PipeName = "pipe-stub"; Preflight = $false; Ready = $true; Process = $null }
                 }
                 return @{ Exists = $false; Valid = $false; Pid = 0; StartTicks = ""; ExePath = ""; UserSid = ""; Version = ""; InstanceId = ""; Generation = 0; Port = 0; PipeName = ""; Preflight = $false; Ready = $false; Process = $null }
             }
@@ -4022,7 +4022,7 @@ Run-Case "T17" {
     Assert-True ($script:test.StopCalls -eq 1 -and $script:test.StartCalls -eq 0) ("mode:api post-commit skips Start-Codex (stop={0}, start={1}): {2}" -f $script:test.StopCalls, $script:test.StartCalls, ($script:logLines -join " | "))
     Assert-True ([bool]$script:test.Running -and [string]$script:test.ClientKey -eq "new-client-post") "mode:api post-commit keeps new client"
     Assert-True ([bool]$script:gwStub.Running) "mode:api post-commit keeps gateway running"
-    Assert-True (Test-TopLevelValue (Read-Text $script:cfg) "model_provider" "lite_gateway") "mode:api post-commit keeps committed config"
+    Assert-True (Test-TopLevelValue (Read-Text $script:cfg) "model_provider" "swopway") "mode:api post-commit keeps committed config"
     $pendingWord = Chars @(0x5F85, 0x786E, 0x8BA4)
     $expectedPostCommitPrompt = Chars @(0x914D, 0x7F6E, 0x5DF2, 0x4FDD, 0x5B58, 0xFF0C, 0x68C0, 0x6D4B, 0x5230, 0x65B0, 0x542F, 0x52A8, 0x7684, 0x0020, 0x0043, 0x006F, 0x0064, 0x0065, 0x0078, 0xFF0C, 0x5F53, 0x524D, 0x751F, 0x6548, 0x72B6, 0x6001, 0x5F85, 0x786E, 0x8BA4)
     $expectedRepeatPrompt = Chars @(0x914D, 0x7F6E, 0x5DF2, 0x4FDD, 0x5B58, 0xFF0C, 0x5F53, 0x524D, 0x751F, 0x6548, 0x72B6, 0x6001, 0x5F85, 0x786E, 0x8BA4)
@@ -4032,11 +4032,11 @@ Run-Case "T17" {
     $offModeItem = @($snapModePost.ModeItems | Where-Object { [string]$_.ModeId -eq "official" })[0]
     Assert-True (-not [bool]$apiModeItem.Checked -and -not [bool]$offModeItem.Checked) "mode:api pending unchecks both ModeItems"
     Assert-True ([bool]$apiModeItem.Enabled -and (([string]$apiModeItem.Reason).Contains($pendingWord))) "mode:api pending ModeItem shows pending reason"
-    Assert-True ([string]$script:ni.Text -eq "Lite Gateway for AI Agent") "mode:api pending tooltip stays fixed app name"
+    Assert-True ([string]$script:ni.Text -eq "SwopWay") "mode:api pending tooltip stays fixed app name"
     $dispApiPost = Get-DisplayProviderState
-    Assert-True ([string]$dispApiPost.CurrentProvider -eq "" -and [string]$dispApiPost.PendingProvider -eq "lite_gateway") "mode:api pending display state"
+    Assert-True ([string]$dispApiPost.CurrentProvider -eq "" -and [string]$dispApiPost.PendingProvider -eq "swopway") "mode:api pending display state"
     $sessApiPost = New-NativeSettingsSession ([string]$dispApiPost.CurrentProvider) ([string]$dispApiPost.PendingProvider) ([string]$dispApiPost.PendingReason) ([string]$dispApiPost.PendingStatus)
-    Assert-True ([string]$sessApiPost.Payload.pendingProvider -eq "lite_gateway" -and [string]$sessApiPost.Payload.currentProvider -eq "") "mode:api pending settings payload"
+    Assert-True ([string]$sessApiPost.Payload.pendingProvider -eq "swopway" -and [string]$sessApiPost.Payload.currentProvider -eq "") "mode:api pending settings payload"
     $stopsBeforeRep = $script:test.StopCalls
     $startsBeforeRep = $script:test.StartCalls
     Set-Model "mode:api"
@@ -4125,13 +4125,13 @@ Run-Case "T17" {
     Set-Model "mode:api"
     Assert-True (Pump-SwitchJobForTest 15000) "unrelated exit edit switch completes"
     $cfgAfterExit = Read-Text $script:cfg
-    Assert-True (Test-TopLevelValue $cfgAfterExit "model_provider" "lite_gateway") "unrelated exit edit switches to api"
+    Assert-True (Test-TopLevelValue $cfgAfterExit "model_provider" "swopway") "unrelated exit edit switches to api"
     Assert-True ($cfgAfterExit -match 'trust_level = "trusted"') "unrelated exit edit preserved in config"
     Assert-True ($cfgAfterExit -notmatch "sk-ds") "migrated token removed cleanly while unrelated edit preserved"
 
     $fx = Initialize-Case "T17-023-lite-gateway-section-conflict"
     & $newModeGatewayHooks
-    $customSection = "`r`n[model_providers.lite_gateway]`r`nname = `"User Custom`"`r`nbase_url = `"https://custom.example/v1`"`r`nwire_api = `"responses`"`r`n"
+    $customSection = "`r`n[model_providers.swopway]`r`nname = `"User Custom`"`r`nbase_url = `"https://custom.example/v1`"`r`nwire_api = `"responses`"`r`n"
     Write-Utf8 $script:cfg ((Read-Text $script:cfg) + $customSection)
     $errCustom = Assert-Throws { Switch-LiteGatewayMode "api" } "user-created lite_gateway section rejected"
     Assert-True ($errCustom.Length -gt 0) "user-created lite_gateway section conflict explained"
@@ -4161,7 +4161,7 @@ Run-Case "T17" {
     Set-Model "mode:api"
     Assert-True (Pump-SwitchJobForTest 15000) "post-commit activation failure completes"
     Assert-True ($script:test.StartCalls -eq 0) "post-commit activation failure skips Codex launch"
-    Assert-True (Test-TopLevelValue (Read-Text $script:cfg) "model_provider" "lite_gateway") "post-commit activation failure keeps committed config"
+    Assert-True (Test-TopLevelValue (Read-Text $script:cfg) "model_provider" "swopway") "post-commit activation failure keeps committed config"
     $mgFail = Get-LiteGatewayManagedState
     Assert-True ([int]$mgFail.PendingGatewayGeneration -eq 1) "post-commit activation failure records pending generation"
     $failMsg = [string]$script:testBalloons[$script:testBalloons.Count - 1].Text
@@ -4273,7 +4273,7 @@ Run-Case "T17" {
     $resApiCorrupt = Switch-LiteGatewayMode "api"
     Assert-True ([string]$resApiCorrupt.Outcome -eq "Blocked" -and [string]$resApiCorrupt.Code -eq "SecureStoreInvalid") "api switch blocked on corrupt secure.json"
     Assert-True ((Get-FileSha256 (Get-LiteGatewaySecurePath)) -eq $corruptHash) "api switch preserves corrupt secure.json"
-    Write-Utf8 $script:cfg (New-ConfigText "lite_gateway" "deepseek-flash")
+    Write-Utf8 $script:cfg (New-ConfigText "swopway" "deepseek-flash")
     $resOffCorrupt = Switch-LiteGatewayMode "official"
     Assert-True ([string]$resOffCorrupt.Outcome -eq "Applied") "official switch still works when secure.json is corrupt"
 
@@ -4286,7 +4286,7 @@ Run-Case "T17" {
     $ownStore.Credentials["deepseek"] = @{ BaseUrl = "https://api.deepseek.com"; Token = "sk-ds" }
     Write-LiteGatewaySecureStoreText (ConvertTo-LiteGatewaySecureStoreText $ownStore)
     Write-Utf8 (Get-LiteGatewayActivePath) (Get-LiteGatewayActivePointerText 2)
-    $localAppGw = Join-Path $env:LOCALAPPDATA "LiteGatewayForCodex\gateway\abc123\lite-gateway.exe"
+    $localAppGw = Join-Path $env:LOCALAPPDATA "LiteGatewayForCodex\gateway\abc123\swopway-gateway.exe"
     $script:liteGatewayLaunchSpec = @{ Exe = $localAppGw; Args = @("--state-dir", (Get-LiteGatewayDir), "--port", "4200"); WorkDir = (Split-Path $localAppGw -Parent); Kind = "packaged" }
     $meSid = Get-LiteGatewayCurrentUserSid
     $httpCalls = New-Object System.Collections.ArrayList
@@ -4484,7 +4484,7 @@ Run-Case "T17" {
         }
     }
 
-    $localAppGw024 = Join-Path $env:LOCALAPPDATA "LiteGatewayForCodex\gateway\abc123\lite-gateway.exe"
+    $localAppGw024 = Join-Path $env:LOCALAPPDATA "LiteGatewayForCodex\gateway\abc123\swopway-gateway.exe"
     $script:liteGatewayLaunchSpec = @{ Exe = $localAppGw024; Args = @("--state-dir", (Get-LiteGatewayDir), "--port", "4200"); WorkDir = (Split-Path $localAppGw024 -Parent); Kind = "packaged" }
     $meSid024 = Get-LiteGatewayCurrentUserSid
     $script:gw024 = @{
@@ -4598,7 +4598,7 @@ Run-Case "T17" {
     $script:test.Running = $true
     $snapUnk = & $snapFormal
     foreach ($change in @("revoke", "rebind", "delete")) {
-        $session = New-NativeSettingsSession "lite_gateway"
+        $session = New-NativeSettingsSession "swopway"
         $draft = @($session.Payload.rows)
         $deepseek = @($draft | Where-Object { $_.provider -eq "deepseek" })[0]
         if ($change -eq "revoke") { $deepseek.keyMode = "clear" }
@@ -4621,7 +4621,7 @@ Run-Case "T17" {
     }
 
     # Reject an impossible API fallback before shutting down a running client.
-    $noRouteSession = New-NativeSettingsSession "lite_gateway"
+    $noRouteSession = New-NativeSettingsSession "swopway"
     $noRouteDraft = @($noRouteSession.Payload.rows)
     foreach ($d in $noRouteDraft) { if (-not $d.builtin) { $d.keyMode = "clear" } }
     $noRoute = Invoke-NativeSettingsSave $noRouteSession $noRouteDraft
@@ -4786,7 +4786,7 @@ Run-Case "T17" {
     $script:testHooks = @{
         GatewayRuntime = {
             if ($script:gwStub.Running) {
-                return @{ Exists = $true; Valid = $true; Pid = 5151; StartTicks = "2"; ExePath = "C:\gw\lite-gateway.exe"; UserSid = "S-1-5-test"; Version = "0.2.0"; InstanceId = "inst-rec"; Generation = [int]$script:gwStub.Generation; Port = 4200; PipeName = "pipe-rec"; Preflight = [bool]$script:gwStub.Preflight; Ready = $true; Process = $null }
+                return @{ Exists = $true; Valid = $true; Pid = 5151; StartTicks = "2"; ExePath = "C:\gw\swopway-gateway.exe"; UserSid = "S-1-5-test"; Version = "0.2.0"; InstanceId = "inst-rec"; Generation = [int]$script:gwStub.Generation; Port = 4200; PipeName = "pipe-rec"; Preflight = [bool]$script:gwStub.Preflight; Ready = $true; Process = $null }
             }
             return @{ Exists = $false; Valid = $false; Pid = 0; StartTicks = ""; ExePath = ""; UserSid = ""; Version = ""; InstanceId = ""; Generation = 0; Port = 0; PipeName = ""; Preflight = $false; Ready = $false; Process = $null }
         }
@@ -4958,7 +4958,7 @@ Run-Case "T18" {
         $script:testHooks = @{
             GatewayRuntime = {
                 if ($script:gwStub.Running) {
-                    return @{ Exists = $true; Valid = $true; Pid = 4242; StartTicks = "1"; ExePath = "C:\gw\lite-gateway.exe"; UserSid = "S-1-5-test"; Version = "0.2.0"; InstanceId = "inst-stub"; Generation = [int](Get-LiteGatewayCurrentGeneration); Port = 4200; PipeName = "pipe-stub"; Preflight = $false; Ready = $true; Process = $null }
+                    return @{ Exists = $true; Valid = $true; Pid = 4242; StartTicks = "1"; ExePath = "C:\gw\swopway-gateway.exe"; UserSid = "S-1-5-test"; Version = "0.2.0"; InstanceId = "inst-stub"; Generation = [int](Get-LiteGatewayCurrentGeneration); Port = 4200; PipeName = "pipe-stub"; Preflight = $false; Ready = $true; Process = $null }
                 }
                 return @{ Exists = $false; Valid = $false; Pid = 0; StartTicks = ""; ExePath = ""; UserSid = ""; Version = ""; InstanceId = ""; Generation = 0; Port = 0; PipeName = ""; Preflight = $false; Ready = $false; Process = $null }
             }
@@ -5077,7 +5077,7 @@ Run-Case "T18" {
     $mgOld4.CatalogManagedRaw = $projRaw4
     $mgOld4.ProjectionManaged = $true
     Write-Utf8 (Get-LiteGatewayManagedPath) (ConvertTo-LiteGatewayManagedStateText $mgOld4)
-    Write-Utf8 $script:cfg ('model_provider = "lite_gateway"' + "`r`n" + 'model = "deepseek-flash"' + "`r`n" + 'model_catalog_json = ' + $projRaw4 + "`r`n")
+    Write-Utf8 $script:cfg ('model_provider = "swopway"' + "`r`n" + 'model = "deepseek-flash"' + "`r`n" + 'model_catalog_json = ' + $projRaw4 + "`r`n")
     Remove-Item -LiteralPath $script:lastModelFile -Force -ErrorAction SilentlyContinue
     $script:test.Running = $false
     $resLegacyMg = Switch-LiteGatewayMode "official"
@@ -5093,7 +5093,7 @@ Run-Case "T18" {
     $fx = Initialize-Case "T18-official-no-history"
     & $gwHooks
     Remove-Item -LiteralPath $script:lastModelFile -Force -ErrorAction SilentlyContinue
-    Write-Utf8 $script:cfg ('model_provider = "lite_gateway"' + "`r`n" + 'model = "deepseek-flash"' + "`r`n")
+    Write-Utf8 $script:cfg ('model_provider = "swopway"' + "`r`n" + 'model = "deepseek-flash"' + "`r`n")
     $script:test.Running = $false
     $resNoHist = Switch-LiteGatewayMode "official"
     Assert-True ([string]$resNoHist.Outcome -eq "Applied") "official switch without history applied"
@@ -5111,7 +5111,7 @@ Run-Case "T18" {
     $resNoModelApi = Switch-LiteGatewayMode "api"
     Assert-True ([string]$resNoModelApi.Outcome -eq "Applied") ("api switch from official without model: " + [string]$resNoModelApi.Reason)
     $cfgNoModelApi = Read-Text $script:cfg
-    Assert-True (Test-TopLevelValue $cfgNoModelApi "model_provider" "lite_gateway") "api provider written from no-model official"
+    Assert-True (Test-TopLevelValue $cfgNoModelApi "model_provider" "swopway") "api provider written from no-model official"
     Assert-True (Test-TopLevelValue $cfgNoModelApi "model" "deepseek-flash") "api switch inserts top-level model"
     Assert-True (-not (Test-Path -LiteralPath $script:catalog)) "api switch without models.json never creates it"
 
@@ -5140,7 +5140,7 @@ Run-Case "T18" {
     $script:test.Running = $false
     $resNmApi = Switch-LiteGatewayMode "api"
     Assert-True ([string]$resNmApi.Outcome -eq "Applied") "no-models api switch applied"
-    Assert-True (Test-TopLevelValue (Read-Text $script:cfg) "model_provider" "lite_gateway") "no-models api provider"
+    Assert-True (Test-TopLevelValue (Read-Text $script:cfg) "model_provider" "swopway") "no-models api provider"
     Assert-True (Test-Path -LiteralPath (Get-LiteGatewayCatalogPath)) "no-models api projection created"
     $resNmOff = Switch-LiteGatewayMode "official"
     Assert-True ([string]$resNmOff.Outcome -eq "Applied") "no-models official switch applied"
@@ -5266,7 +5266,7 @@ Run-Case "T18" {
     $resSlugApi = Switch-LiteGatewayMode "api"
     Assert-True ([string]$resSlugApi.Outcome -eq "Applied") "duplicate-slug test enters api"
     $catHashSlug = Get-FileHashHex $script:catalog
-    $sessDup = New-NativeSettingsSession "lite_gateway"
+    $sessDup = New-NativeSettingsSession "swopway"
     $draftDup = @($sessDup.Payload.rows)
     $dsDup = @($draftDup | Where-Object { [string]$_.provider -eq "deepseek" })[0]
     $dsDup.models = @($dsDup.models) + @(@{ slug = "gpt-6.3-astra"; display = "GPT 6.3 Astra API"; levels = @("low", "high"); default = "high" })
@@ -5278,11 +5278,11 @@ Run-Case "T18" {
 
     $badRows = @(
         @{ Name = "openai"; Row = [ordered]@{ rowId = "bad-open"; label = "Bad Open"; provider = "openai"; preset = "bad-open-model"; builtin = $false; baseUrl = "https://api.bad.example/v1"; wireApi = "responses"; keyMode = "keep"; key = ""; models = @(@{ slug = "bad-open-model"; display = "Bad"; levels = @("low"); default = "low" }) } },
-        @{ Name = "lite_gateway"; Row = [ordered]@{ rowId = "bad-gw"; label = "Bad GW"; provider = "lite_gateway"; preset = "bad-gw-model"; builtin = $false; baseUrl = "https://api.bad.example/v2"; wireApi = "responses"; keyMode = "keep"; key = ""; models = @(@{ slug = "bad-gw-model"; display = "Bad"; levels = @("low"); default = "low" }) } },
+        @{ Name = "swopway"; Row = [ordered]@{ rowId = "bad-gw"; label = "Bad GW"; provider = "swopway"; preset = "bad-gw-model"; builtin = $false; baseUrl = "https://api.bad.example/v2"; wireApi = "responses"; keyMode = "keep"; key = ""; models = @(@{ slug = "bad-gw-model"; display = "Bad"; levels = @("low"); default = "low" }) } },
         @{ Name = "builtin-row"; Row = [ordered]@{ rowId = "bad-builtin"; label = "Bad Builtin"; provider = "openai"; preset = "bad-builtin-model"; builtin = $true; baseUrl = ""; wireApi = "responses"; keyMode = "keep"; key = ""; models = @(@{ slug = "bad-builtin-model"; display = "Bad"; levels = @("low"); default = "low" }) } }
     )
     foreach ($br in $badRows) {
-        $sessBad = New-NativeSettingsSession "lite_gateway"
+        $sessBad = New-NativeSettingsSession "swopway"
         $draftBad = @($sessBad.Payload.rows) + @($br.Row)
         $resBad = Invoke-NativeSettingsSave $sessBad $draftBad
         Assert-True (-not [bool]$resBad.ok) ("invalid provider row rejected: " + [string]$br.Name)
@@ -5294,7 +5294,7 @@ Run-Case "T18" {
     & $apiOnlyProviders
     $script:ni = [pscustomobject]@{ Text = "" }
     $snapTip = Get-MenuSnapshot
-    Assert-True ($script:ni.Text -eq "Lite Gateway for AI Agent") "tooltip stays fixed app name in official mode"
+    Assert-True ($script:ni.Text -eq "SwopWay") "tooltip stays fixed app name in official mode"
     $offTip = @($snapTip.ModeItems | Where-Object { [string]$_.ModeId -eq "official" })[0]
     Assert-True ([bool]$offTip.Enabled -and [bool]$offTip.Checked) "official mode enabled without OpenAI row"
 
@@ -5316,7 +5316,7 @@ Run-Case "T19" {
     Assert-True $created 'created isolated wake event'
     $child = $null
     try {
-        $exe = Join-Path $projectRoot 'LiteGateway.exe'
+        $exe = Join-Path $projectRoot 'SwopWay.exe'
         Assert-True (Test-Path -LiteralPath $exe) 'built launcher exists'
         $child = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
         Assert-True ($wake.WaitOne(10000)) 'second launcher signals settings event'
@@ -5329,7 +5329,7 @@ Run-Case "T19" {
     # Verify the source wiring and preserve the existing isolated T01-T18
     # transaction tests. These checks do not claim real dual-process coverage.
     $trayText = [IO.File]::ReadAllText((Join-Path $srcDir 'tray.ps1'))
-    foreach ($name in @('Local\LiteGatewayForAIAgent', 'Local\LiteGatewayThinTray',
+    foreach ($name in @('Local\SwopWay', 'Local\LiteGatewayThinTray',
                          'Local\ModelProviderSwitchForCodex', 'Local\LiteGatewayForCodex')) {
         Assert-True ($trayText.Contains($name)) ('compatibility mutex declared: ' + $name)
     }
@@ -5497,7 +5497,7 @@ Run-Case "T22" {
     $after = Read-Text $script:cfg
     $store = Read-LiteGatewaySecureStore
     Assert-True ([string]$result.Outcome -eq "Applied") "API mode switch succeeds"
-    Assert-True (Test-TopLevelValue $after "model_provider" "lite_gateway") "switch enters API mode"
+    Assert-True (Test-TopLevelValue $after "model_provider" "swopway") "switch enters API mode"
     Assert-ManagedCredentialsProtected $after $store
     Assert-True ((Get-TestSectionText $after 'model_providers.unmanaged') -ceq $unmanagedBefore) "API switch preserves unmanaged section exactly"
     $unmanagedEofAfter = Get-TestSectionText $after 'model_providers.unmanaged_eof'
@@ -5507,7 +5507,7 @@ Run-Case "T22" {
     Assert-True (-not $store.Credentials.ContainsKey('unmanaged') -and -not $store.Credentials.ContainsKey('unmanaged_eof')) "API switch does not claim unmanaged credentials"
     $localToken = [string]$store.LocalToken
     Assert-True ([bool]$localToken) "API store contains local loopback token"
-    $gateway = Get-ProviderSectionValues $after 'lite_gateway'
+    $gateway = Get-ProviderSectionValues $after 'swopway'
     Assert-True ($null -ne $gateway -and [string]$gateway.token -ceq $localToken -and [string]$gateway.base_url -ceq 'http://127.0.0.1:4200/v1') "gateway section uses loopback token and endpoint"
     Assert-True (([regex]::Matches($after, [regex]::Escape($localToken))).Count -eq 1) "local token appears only once in the gateway section"
     Assert-True (-not $after.Contains([string]$store.ControlToken)) "API config excludes control token"
@@ -5516,7 +5516,7 @@ Run-Case "T22" {
 # ================================================================ T23
 Run-Case "T23" {
     Add-Type -AssemblyName System.Windows.Forms
-    $fixedTooltip = "Lite Gateway for AI Agent"
+    $fixedTooltip = "SwopWay"
     $fx = Initialize-Case "T23-hover"
     Set-TestTrayIcon
     $script:openCodexCalls = 0
@@ -5545,7 +5545,7 @@ Run-Case "T23" {
     $script:hotPending = $null
     $script:hotPendingStatus = "missing"
     $script:hotPendingCorruptReason = ""
-    Write-Utf8 $script:cfg (New-ConfigText "lite_gateway" "deepseek-flash")
+    Write-Utf8 $script:cfg (New-ConfigText "swopway" "deepseek-flash")
     $null = Get-MenuSnapshot
     Assert-True ([string]$script:ni.Text -eq $fixedTooltip) "API mode snapshot keeps fixed tray tooltip"
 
@@ -5639,12 +5639,12 @@ Run-Case "T24" {
         [void]$script:sentUi.Add($message)
         return $true
     }
-    Write-Utf8 $script:cfg (New-ConfigText "lite_gateway" "deepseek-flash")
+    Write-Utf8 $script:cfg (New-ConfigText "swopway" "deepseek-flash")
     $cfgBefore = Get-FileHashHex $script:cfg
     Complete-NativeUiMessage @{ type = "codexStatus"; requestId = 42 }
     $reply = @($script:sentUi | Where-Object { $_.type -eq "codexStatusResult" -and [int]$_.requestId -eq 42 })
     Assert-True ($reply.Count -eq 1 -and [bool]$reply[0].ok) "codexStatus returns ok codexStatusResult"
-    Assert-True ([string]$reply[0].currentProvider -eq "lite_gateway") "codexStatus reports current provider"
+    Assert-True ([string]$reply[0].currentProvider -eq "swopway") "codexStatus reports current provider"
     Assert-True ((Get-FileHashHex $script:cfg) -eq $cfgBefore) "codexStatus is read-only"
 
     $traySource = [IO.File]::ReadAllText((Join-Path $srcDir "tray.ps1"))
@@ -5700,7 +5700,7 @@ Run-Case "T25" {
     Assert-True ((Get-FileHashHex $script:cfg) -eq $cfgOffHash) "official mode rejection leaves config unchanged"
 
     # Write-blocked state refuses Codex gateway control.
-    Write-Utf8 $script:cfg (New-ConfigText "lite_gateway" "deepseek-flash")
+    Write-Utf8 $script:cfg (New-ConfigText "swopway" "deepseek-flash")
     $script:writeBlocked = $true
     $script:writeBlockedReason = "blocked fixture"
     Handle-CodexManageRequest @{ action = "restart"; requestId = 102 }
@@ -5771,7 +5771,7 @@ Run-Case "T26" {
     Assert-True ($buildMenuText.Contains("if (`$codexRunning) { 'restart' } else { 'start' }")) "fallback menu derives dynamic Codex start/restart action"
     Assert-True ($buildMenuText.Contains("Handle-CodexManageRequest @{ action = `$codexActionName; requestId = 0 }")) "fallback menu dynamic action routes through Handle-CodexManageRequest"
 
-    Write-Utf8 $script:cfg (New-ConfigText "lite_gateway" "deepseek-flash")
+    Write-Utf8 $script:cfg (New-ConfigText "swopway" "deepseek-flash")
     $store = New-LiteGatewaySecureStoreObject
     $store.LocalToken = New-LiteGatewaySecretToken
     $store.ControlToken = New-LiteGatewaySecretToken
@@ -5872,7 +5872,7 @@ Run-Case "T27" {
     function Send-NativeUi($message) { [void]$script:sentUi.Add($message); return $true }
 
     # 1. Isolated startup shortcut toggle (never touches real user Startup folder)
-    $fakeStartup = Join-Path $fx.Dir "fake-startup\Lite Gateway for AI Agent.lnk"
+    $fakeStartup = Join-Path $fx.Dir "fake-startup\SwopWay.lnk"
     $script:startupShortcutPath = $fakeStartup
     $savedInstallRoot = $lgInstallRoot
     $repoInstallRoot = Split-Path -Parent (Split-Path -Parent $srcDir)
@@ -6019,7 +6019,7 @@ Run-Case "T28" {
     # 3. Valid codexSwitchMode defers codexModeResult until Finish-SwitchUi and pushes codexStatusPush
     function Get-MenuSnapshot {
         return @{
-            CurrentProvider = "lite_gateway"
+            CurrentProvider = "swopway"
             PendingProvider = ""
             PendingReason = ""
             PendingStatus = "missing"
@@ -6035,11 +6035,11 @@ Run-Case "T28" {
     $early = @($script:sentUi | Where-Object { $_.type -eq "codexModeResult" -and [int]$_.requestId -eq 302 })
     Assert-True ($script:setModelCalls -eq 1 -and $early.Count -eq 0) "valid codexSwitchMode does not send stale early result"
 
-    Write-Utf8 $script:cfg (New-ConfigText "lite_gateway" "deepseek-flash")
+    Write-Utf8 $script:cfg (New-ConfigText "swopway" "deepseek-flash")
     Finish-SwitchUi $true "switched ok"
     $done = @($script:sentUi | Where-Object { $_.type -eq "codexModeResult" -and [int]$_.requestId -eq 302 })
     $push = @($script:sentUi | Where-Object { $_.type -eq "codexStatusPush" })
-    Assert-True ($done.Count -eq 1 -and [bool]$done[0].ok -and [string]$done[0].currentProvider -eq "lite_gateway") "Finish-SwitchUi emits fresh codexModeResult"
+    Assert-True ($done.Count -eq 1 -and [bool]$done[0].ok -and [string]$done[0].currentProvider -eq "swopway") "Finish-SwitchUi emits fresh codexModeResult"
     Assert-True ($push.Count -ge 1 -and [bool]$push[-1].gatewayOnline) "Finish-SwitchUi emits codexStatusPush with fresh state"
     Assert-True ([int]$script:pendingCodexModeRequestId -eq 0) "pendingCodexModeRequestId consumed"
 
@@ -6047,7 +6047,7 @@ Run-Case "T28" {
     Add-Type -AssemblyName System.Windows.Forms
     $script:balloonCalls = New-Object System.Collections.ArrayList
     $niMock = New-Object psobject
-    Add-Member -InputObject $niMock -MemberType NoteProperty -Name Text -Value "Lite Gateway for AI Agent"
+    Add-Member -InputObject $niMock -MemberType NoteProperty -Name Text -Value "SwopWay"
     Add-Member -InputObject $niMock -MemberType ScriptMethod -Name ShowBalloonTip -Value {
         param($t, $title, $msg, $icon)
         [void]$script:balloonCalls.Add(@{ Title = $title; Msg = $msg; Icon = $icon })
@@ -6064,15 +6064,15 @@ Run-Case "T28" {
 
 Run-Case "T29" {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $srcDir)
-    $issPath = Join-Path $repoRoot "installer\LiteGateway.iss"
+    $issPath = Join-Path $repoRoot "installer\SwopWay.iss"
     $packagerPath = Join-Path $repoRoot "tools\Build-Installer.ps1"
     $gitignorePath = Join-Path $repoRoot ".gitignore"
-    Assert-True (Test-Path -LiteralPath $issPath) "installer/LiteGateway.iss exists"
+    Assert-True (Test-Path -LiteralPath $issPath) "installer/SwopWay.iss exists"
     Assert-True (Test-Path -LiteralPath $packagerPath) "tools/Build-Installer.ps1 exists"
     $issText = [IO.File]::ReadAllText($issPath)
     Assert-True ($issText.Contains("PrivilegesRequired=lowest")) "installer runs without elevation"
-    Assert-True ($issText.Contains("AppMutex=Local\LiteGatewayForAIAgent")) "installer checks unified tray mutex"
-    Assert-True ($issText.Contains("DefaultDirName={localappdata}\Programs\Lite Gateway for AI Agent")) "installer uses per-user default directory"
+    Assert-True ($issText.Contains("AppMutex=Local\SwopWay,Local\LiteGatewayForAIAgent")) "installer checks unified tray mutex"
+    Assert-True ($issText.Contains("DefaultDirName={localappdata}\Programs\SwopWay")) "installer uses per-user default directory"
     Assert-True (-not $issText.Contains("config.thin.yaml")) "installer does not reference local config.thin.yaml"
     $packText = [IO.File]::ReadAllText($packagerPath)
     foreach ($needle in @("config.thin.yaml", "secure.json", "auth.json", ".dpapi", ".pending", ".log", ".pdb", ".git", "__pycache__", "backups")) {
@@ -6092,7 +6092,7 @@ Run-Case "T30" {
     $parts = $appVer.Split('.')
     $numericVer = if ($parts.Count -eq 2) { "$appVer.0.0" } else { "$appVer.0" }
 
-    foreach ($rel in @("LiteGateway.exe", "runtime\ui\LiteGateway.NativeUi.exe")) {
+    foreach ($rel in @("SwopWay.exe", "runtime\ui\SwopWay.NativeUi.exe")) {
         $binPath = Join-Path $repoRoot $rel
         Assert-True (Test-Path -LiteralPath $binPath -PathType Leaf) ("built binary exists: " + $rel)
         $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($binPath)
@@ -6109,12 +6109,12 @@ Run-Case "T31" {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $srcDir)
     $spacedDir = Join-Path $fx.Dir "My App Dir"
     New-Item -ItemType Directory -Force -Path (Join-Path $spacedDir "src\tray"), (Join-Path $spacedDir "tools") | Out-Null
-    [IO.File]::WriteAllBytes((Join-Path $spacedDir "LiteGateway.exe"), [byte[]]@(0x4D, 0x5A))
+    [IO.File]::WriteAllBytes((Join-Path $spacedDir "SwopWay.exe"), [byte[]]@(0x4D, 0x5A))
     Copy-Item -LiteralPath (Join-Path $repoRoot "src\tray\app.ico") -Destination (Join-Path $spacedDir "src\tray\app.ico") -Force
     $copiedSync = Join-Path $spacedDir "tools\Sync-Shortcuts.ps1"
     Copy-Item -LiteralPath (Join-Path $repoRoot "tools\Sync-Shortcuts.ps1") -Destination $copiedSync -Force
 
-    $fakeStartup = Join-Path $fx.Dir "fake startup\Lite Gateway for AI Agent.lnk"
+    $fakeStartup = Join-Path $fx.Dir "fake startup\SwopWay.lnk"
     $savedInstallRoot = $lgInstallRoot
     $savedStartupPath = $script:startupShortcutPath
     try {
@@ -6127,7 +6127,7 @@ Run-Case "T31" {
         Assert-True ($enabled -and (Test-Path -LiteralPath $fakeStartup)) "T31 Set-StartupEnabled($true) succeeds with spaced trailing-slash root"
         $shell = New-Object -ComObject WScript.Shell
         $lnk = $shell.CreateShortcut($fakeStartup)
-        Assert-True ($lnk.TargetPath -ieq (Join-Path $spacedDir "LiteGateway.exe")) ("T31 TargetPath exact: " + $lnk.TargetPath)
+        Assert-True ($lnk.TargetPath -ieq (Join-Path $spacedDir "SwopWay.exe")) ("T31 TargetPath exact: " + $lnk.TargetPath)
         Assert-True ($lnk.WorkingDirectory -ieq $spacedDir) ("T31 WorkingDirectory normalized: " + $lnk.WorkingDirectory)
         Assert-True ($lnk.IconLocation -ieq ((Join-Path $spacedDir "src\tray\app.ico") + ",0")) ("T31 IconLocation exact: " + $lnk.IconLocation)
 
@@ -6154,12 +6154,12 @@ Run-Case "T32" {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $srcDir)
     $spacedDir = Join-Path $fx.Dir "My App Dir"
     New-Item -ItemType Directory -Force -Path (Join-Path $spacedDir "src\tray"), (Join-Path $spacedDir "tools") | Out-Null
-    [IO.File]::WriteAllBytes((Join-Path $spacedDir "LiteGateway.exe"), [byte[]]@(0x4D, 0x5A))
+    [IO.File]::WriteAllBytes((Join-Path $spacedDir "SwopWay.exe"), [byte[]]@(0x4D, 0x5A))
     Copy-Item -LiteralPath (Join-Path $repoRoot "src\tray\app.ico") -Destination (Join-Path $spacedDir "src\tray\app.ico") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "tools\Sync-Shortcuts.ps1") -Destination (Join-Path $spacedDir "tools\Sync-Shortcuts.ps1") -Force
 
-    $fakeStartMenu = Join-Path $fx.Dir "fake programs\Lite Gateway for AI Agent.lnk"
-    $fakeDesktop = Join-Path $fx.Dir "fake desktop\Lite Gateway for AI Agent.lnk"
+    $fakeStartMenu = Join-Path $fx.Dir "fake programs\SwopWay.lnk"
+    $fakeDesktop = Join-Path $fx.Dir "fake desktop\SwopWay.lnk"
     $savedInstallRoot = $lgInstallRoot
     $savedStartMenu = $script:startMenuShortcutPath
     $savedDesktop = $script:desktopShortcutPath
@@ -6175,7 +6175,7 @@ Run-Case "T32" {
         Assert-True ($r401.Count -eq 1 -and [bool]$r401[0].ok -and (Test-Path -LiteralPath $fakeStartMenu)) "T32 startMenu shortcut created"
         $shell = New-Object -ComObject WScript.Shell
         $smLnk = $shell.CreateShortcut($fakeStartMenu)
-        Assert-True ($smLnk.TargetPath -ieq (Join-Path $spacedDir "LiteGateway.exe")) ("T32 startMenu TargetPath exact: " + $smLnk.TargetPath)
+        Assert-True ($smLnk.TargetPath -ieq (Join-Path $spacedDir "SwopWay.exe")) ("T32 startMenu TargetPath exact: " + $smLnk.TargetPath)
         Assert-True ($smLnk.WorkingDirectory -ieq $spacedDir) ("T32 startMenu WorkingDirectory normalized: " + $smLnk.WorkingDirectory)
         Assert-True ($smLnk.IconLocation -ieq ((Join-Path $spacedDir "src\tray\app.ico") + ",0")) ("T32 startMenu IconLocation exact: " + $smLnk.IconLocation)
 
@@ -6183,7 +6183,7 @@ Run-Case "T32" {
         $r402 = @($script:sentUi | Where-Object { $_.type -eq "createShortcutResult" -and [int]$_.requestId -eq 402 })
         Assert-True ($r402.Count -eq 1 -and [bool]$r402[0].ok -and (Test-Path -LiteralPath $fakeDesktop)) "T32 desktop shortcut created"
         $dtLnk = $shell.CreateShortcut($fakeDesktop)
-        Assert-True ($dtLnk.TargetPath -ieq (Join-Path $spacedDir "LiteGateway.exe")) ("T32 desktop TargetPath exact: " + $dtLnk.TargetPath)
+        Assert-True ($dtLnk.TargetPath -ieq (Join-Path $spacedDir "SwopWay.exe")) ("T32 desktop TargetPath exact: " + $dtLnk.TargetPath)
         Assert-True ($dtLnk.WorkingDirectory -ieq $spacedDir) ("T32 desktop WorkingDirectory normalized: " + $dtLnk.WorkingDirectory)
         Assert-True ($dtLnk.IconLocation -ieq ((Join-Path $spacedDir "src\tray\app.ico") + ",0")) ("T32 desktop IconLocation exact: " + $dtLnk.IconLocation)
 
@@ -6242,7 +6242,7 @@ Run-Case "T34" {
     $env:LOCALAPPDATA = Join-Path $fx.Dir "fake-local"
     $script:balloonCalls = New-Object System.Collections.ArrayList
     $niMock = New-Object psobject
-    Add-Member -InputObject $niMock -MemberType NoteProperty -Name Text -Value "Lite Gateway for AI Agent"
+    Add-Member -InputObject $niMock -MemberType NoteProperty -Name Text -Value "SwopWay"
     Add-Member -InputObject $niMock -MemberType ScriptMethod -Name ShowBalloonTip -Value {
         param($t, $title, $msg, $icon)
         [void]$script:balloonCalls.Add(@{ Title = $title; Msg = $msg; Icon = [string]$icon })
@@ -6368,7 +6368,7 @@ Run-Case "T36" {
     $previousLocal = $env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA = Join-Path $fx.Dir 'local'
-        $dir = Join-Path $env:LOCALAPPDATA 'LiteGateway'
+        $dir = Join-Path $env:LOCALAPPDATA 'SwopWay'
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         $runtime = Join-Path $dir 'claude-runtime.json'
         $identity = @{ State = 'Owned'; Pid = 123; StartTicks = '456'; Port = 14100 }
@@ -6889,9 +6889,9 @@ Run-Case "T40" {
     Write-Utf8 (Join-Path $fx.Dir 'VERSION') '2.22'
     Assert-True ((Compare-LiteGatewayVersion '2.22' 'v2.22.0') -eq 0) 'T40 missing version components compare equal'
     Assert-True ((Compare-LiteGatewayVersion '2.22.1' '2.23') -lt 0 -and (Compare-LiteGatewayVersion '2.100' '2.23') -gt 0) 'T40 numeric version ordering'
-    Assert-True (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/lite-gateway-for-ai-agent/releases/tag/v2.23') 'T40 trusted release URL'
-    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com.evil.test/aritob/lite-gateway-for-ai-agent/releases/tag/v1')) 'T40 rejects foreign host'
-    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/lite-gateway-for-ai-agent/releases-evil')) 'T40 rejects path prefix spoofing'
+    Assert-True (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/SwopWay/releases/tag/v2.23') 'T40 trusted release URL'
+    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com.evil.test/aritob/SwopWay/releases/tag/v1')) 'T40 rejects foreign host'
+    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/SwopWay/releases-evil')) 'T40 rejects path prefix spoofing'
     $sample = 'Bearer fixture-token sk-fixture-secret master_key="private value here" C:\Users\fixture-user\doc'
     $oldUser = $env:USERNAME
     try { $env:USERNAME = 'fixture-user'; $safe = Protect-DiagnosticText $sample } finally { $env:USERNAME = $oldUser }
@@ -6926,7 +6926,7 @@ Run-Case "T40" {
                     $stream = $client.GetStream(); $buffer = New-Object byte[] 4096; $null = $stream.Read($buffer, 0, $buffer.Length)
                     if ($case -eq 'timeout') { Start-Sleep -Seconds 12; return }
                     $tag = if ($case -eq 'same') { 'v2.22.0' } else { 'v2.23' }
-                    $url = if ($case -eq 'bad-url') { 'https://github.com.evil.test/releases/x' } else { 'https://github.com/aritob/lite-gateway-for-ai-agent/releases/tag/v2.23' }
+                    $url = if ($case -eq 'bad-url') { 'https://github.com.evil.test/releases/x' } else { 'https://github.com/aritob/SwopWay/releases/tag/v2.23' }
                     $body = [Text.Encoding]::UTF8.GetBytes((@{ tag_name = $tag; html_url = $url; body = 'fixture notes' } | ConvertTo-Json -Compress))
                     $status = if ($case -eq 'error') { '500 Error' } else { '200 OK' }
                     $header = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Type: application/json`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
@@ -6943,13 +6943,13 @@ Run-Case "T40" {
             if ($case -in @('error', 'timeout')) { Assert-True (-not $result.Ok) ('T40 update failure is nonfatal: ' + $case) }
             else {
                 Assert-True ($result.Ok -and [bool]$result.HasUpdate -eq ($case -ne 'same')) ('T40 update comparison: ' + $case)
-                if ($case -eq 'bad-url') { Assert-True ($result.ReleaseUrl -eq 'https://github.com/aritob/lite-gateway-for-ai-agent/releases') 'T40 unsafe URL falls back to release list' }
+                if ($case -eq 'bad-url') { Assert-True ($result.ReleaseUrl -eq 'https://github.com/aritob/SwopWay/releases') 'T40 unsafe URL falls back to release list' }
             }
             Wait-Job $server -Timeout 5 | Out-Null
         } finally { Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue }
     }
     $script:updateCheckApiUrl = $null
-    $installer = [IO.File]::ReadAllText((Join-Path $projectRoot 'installer\LiteGateway.iss'))
+    $installer = [IO.File]::ReadAllText((Join-Path $projectRoot 'installer\SwopWay.iss'))
     $packager = [IO.File]::ReadAllText((Join-Path $projectRoot 'tools\Build-Installer.ps1'))
     Assert-True ($installer.Contains('CurUninstallStepChanged') -and $installer.Contains('usUninstall') -and $installer.Contains('UninstallSilent')) 'T40 uninstall hook is limited to uninstall'
     Assert-True ($packager.Contains('diagnostics.ps1') -and $packager.Contains('Restore-OfficialDefaults.ps1') -and $packager.Contains('SHA256SUMS-v')) 'T40 packaging includes tools and checksum logic'
@@ -7052,8 +7052,8 @@ Run-Case "T42" {
 
     $script:openedPath = ''
     function Start-Process($FilePath, $ArgumentList) { $script:openedPath = [string]$ArgumentList[0]; return $null }
-    $out = Join-Path (Join-Path $fx.Dir 'lite-gateway') 'gateway.out.log'
-    $err = Join-Path (Join-Path $fx.Dir 'lite-gateway') 'gateway.err.log'
+    $out = Join-Path (Join-Path $fx.Dir 'swopway') 'gateway.out.log'
+    $err = Join-Path (Join-Path $fx.Dir 'swopway') 'gateway.err.log'
     Complete-NativeUiMessage @{ type = 'openCodexGatewayLog' }
     Assert-True ((Test-Path -LiteralPath $out) -and $script:openedPath.Contains('gateway.out.log')) 'T42 missing output log is created and opened'
     Write-Utf8 $err 'fixture error'
@@ -7063,7 +7063,7 @@ Run-Case "T42" {
     Complete-NativeUiMessage @{ type = 'openCodexGatewayLog' }
     Assert-True ($script:openedPath.Contains('gateway.out.log')) 'T42 nonempty output log takes priority'
 
-    $created = $false; $mutex = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$created)
+    $created = $false; $mutex = New-Object Threading.Mutex($true, 'Local\SwopWay', [ref]$created)
     if (-not $created) { $mutex.Dispose(); throw 'T42 requires the tray to be stopped' }
     try {
         $savedPreference = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -7073,7 +7073,7 @@ Run-Case "T42" {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tools\Restore-OfficialDefaults.ps1') -Silent | Out-Null
             $restoreExit = $LASTEXITCODE
         } finally { $ErrorActionPreference = $savedPreference }
-        Assert-True ($testExit -ne 0 -and $diagnostic.Contains('Lite Gateway tray is running') -and $diagnostic.Contains('exit the tray')) 'T42 restore test provides clear mutex diagnostic'
+        Assert-True ($testExit -ne 0 -and $diagnostic.Contains('SwopWay tray is running') -and $diagnostic.Contains('exit the tray')) 'T42 restore test provides clear mutex diagnostic'
         Assert-True ($restoreExit -ne 0) 'T42 standalone restore refuses held mutex'
     } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
     $workflow = [IO.File]::ReadAllText((Join-Path $projectRoot '.github\workflows\ci.yml'))
@@ -7204,6 +7204,126 @@ Run-Case "T42" {
         $script:test.Running = $false
         $script:t42ThrowStop = ''
     }
+}
+
+Run-Case "T43" {
+    $fx = Initialize-Case 'T43-swopway-migration'
+
+    # 1. %LOCALAPPDATA%\LiteGateway -> %LOCALAPPDATA%\SwopWay safe migration
+    $oldData = Join-Path $fx.Dir 'old-local-lg'
+    $newData = Join-Path $fx.Dir 'new-local-sw'
+    $oldBackups = Join-Path $oldData 'backups\claude-3p'
+    $oldLogs = Join-Path $oldData 'logs'
+    New-Item -ItemType Directory -Force -Path $oldBackups, $oldLogs | Out-Null
+    $secretBytes = [Text.Encoding]::UTF8.GetBytes('fixture-dpapi-bytes-034')
+    [IO.File]::WriteAllBytes((Join-Path $oldData 'secrets.dpapi'), $secretBytes)
+    [IO.File]::WriteAllText((Join-Path $oldBackups 'entry.json.bak'), '{}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $oldLogs 'thin-gateway.log'), "legacy log`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $oldData 'ui-prefs.json'), '{"theme":"dark","notifications":true,"autoStartGateways":true}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $oldData 'claude-runtime.json'), '{"pid":999999,"startTicks":"1","port":14199}', $utf8)
+    $claudeCfg = Join-Path $fx.Dir 'config.thin.yaml'
+    Write-Utf8 $claudeCfg "version: 1`nsecrets:`n  backend: dpapi`n  file: `"%LOCALAPPDATA%/LiteGateway/secrets.dpapi`"`n"
+
+    # Pending secret transaction must abort migration safely
+    [IO.File]::WriteAllText((Join-Path $oldData 'secrets.dpapi.pending'), 'pending', $utf8)
+    $mBlocked = Invoke-SwopWayDataDirMigration $oldData $newData $claudeCfg
+    Assert-True (-not $mBlocked.Ok -and -not $mBlocked.Migrated -and $mBlocked.Reason -eq 'PendingSecretTransaction') 'T43 pending secret aborts migration'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $newData 'secrets.dpapi'))) 'T43 aborted migration writes no target secrets'
+    Remove-Item -LiteralPath (Join-Path $oldData 'secrets.dpapi.pending') -Force
+
+    # Clean migration copies secrets byte-identically, updates config pointer, preserves old dir, skips runtime.json
+    $mOk = Invoke-SwopWayDataDirMigration $oldData $newData $claudeCfg
+    Assert-True ($mOk.Ok -and $mOk.Migrated -and $mOk.ConfigUpdated) 'T43 clean data dir migration succeeds'
+    $srcHash = Get-FileSha256 (Join-Path $oldData 'secrets.dpapi')
+    $dstHash = Get-FileSha256 (Join-Path $newData 'secrets.dpapi')
+    Assert-True ($srcHash -eq $dstHash) 'T43 secrets.dpapi SHA-256 matches byte-for-byte'
+    Assert-True (Test-Path -LiteralPath (Join-Path $oldData 'secrets.dpapi')) 'T43 legacy secrets.dpapi preserved'
+    Assert-True (Test-Path -LiteralPath (Join-Path $newData 'backups\claude-3p\entry.json.bak')) 'T43 claude-3p backups migrated'
+    Assert-True (Test-Path -LiteralPath (Join-Path $newData 'logs\claude-gateway.legacy.log')) 'T43 legacy log preserved'
+    Assert-True (Test-Path -LiteralPath (Join-Path $newData 'ui-prefs.json')) 'T43 ui-prefs migrated'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $newData 'claude-runtime.json'))) 'T43 stale claude-runtime.json not copied'
+    $migratedCfg = [IO.File]::ReadAllText($claudeCfg, $utf8)
+    Assert-True ($migratedCfg.Contains('%LOCALAPPDATA%/SwopWay/secrets.dpapi')) 'T43 config.thin.yaml pointer atomically updated'
+
+    # Second run is idempotent
+    $mAgain = Invoke-SwopWayDataDirMigration $oldData $newData $claudeCfg
+    Assert-True ($mAgain.Ok -and -not $mAgain.Migrated -and $mAgain.Reason -eq 'AlreadyMigrated') 'T43 data dir migration is idempotent'
+
+    # 2. Codex lite-gateway -> swopway migration (pending blocked / client running deferred / client stopped upgraded)
+    $cxPend = Join-Path $fx.Dir 'codex-pending'
+    New-Item -ItemType Directory -Force -Path (Join-Path $cxPend 'lite-gateway') | Out-Null
+    $tokRun = 'tok-fixture-run-034'
+    $secJson = ConvertTo-LiteGatewaySecureStoreText @{ LocalToken = $tokRun; ControlToken = 'ctrl-fixture-034'; Credentials = @{} }
+    Write-Utf8 (Join-Path $cxPend 'lite-gateway\secure.json') $secJson
+    Write-Utf8 (Join-Path $cxPend '.tray-hot-pending.json') '{}'
+    $cxPendRes = Invoke-SwopWayCodexMigration $cxPend
+    Assert-True (-not $cxPendRes.Ok -and $cxPendRes.Reason -eq 'PendingTransaction') 'T43 codex pending transaction aborts migration'
+
+    $cxRun = Join-Path $fx.Dir 'codex-running'
+    New-Item -ItemType Directory -Force -Path (Join-Path $cxRun 'lite-gateway') | Out-Null
+    Write-Utf8 (Join-Path $cxRun 'lite-gateway\secure.json') $secJson
+    Write-Utf8 (Join-Path $cxRun 'lite-gateway-models.json') '{"models":[]}'
+    Write-Utf8 (Join-Path $cxRun '.tray-lite-gateway.json') '{"catalogManagedRaw":"","gatewaySectionManaged":false}'
+    $oldCatRaw = Get-LiteGatewayQuotedRaw (Join-Path $cxRun 'lite-gateway-models.json')
+    $legacyToml = "model_provider = `"lite_gateway`"`r`nmodel = `"gpt-5`"`r`nmodel_catalog_json = $oldCatRaw`r`n`r`n[model_providers.lite_gateway]`r`nname = `"Lite Gateway for Codex`"`r`nbase_url = `"http://127.0.0.1:4200/v1`"`r`nwire_api = `"responses`"`r`nrequires_openai_auth = false`r`nexperimental_bearer_token = `"$tokRun`"`r`n"
+    Write-Utf8 (Join-Path $cxRun 'config.toml') $legacyToml
+    $script:test.Running = $true
+    $script:test.SnapshotInvalid = $false
+    $cxRunRes = Invoke-SwopWayCodexMigration $cxRun
+    Assert-True ($cxRunRes.Ok -and $cxRunRes.Migrated -and -not $cxRunRes.ConfigUpgraded -and $cxRunRes.Reason -eq 'ClientRunningDeferred') 'T43 running codex defers config.toml rewrite'
+    Assert-True ((Get-FileSha256 (Join-Path $cxRun 'lite-gateway\secure.json')) -eq (Get-FileSha256 (Join-Path $cxRun 'swopway\secure.json'))) 'T43 codex secure.json SHA-256 matches'
+    Assert-True ((Get-TopLevelValue ([IO.File]::ReadAllText((Join-Path $cxRun 'config.toml'), $utf8)) 'model_provider') -eq 'lite_gateway') 'T43 running codex config.toml untouched'
+    Assert-True ((Get-LiteGatewayCurrentModeFromText $legacyToml) -eq 'api') 'T43 legacy lite_gateway recognized as managed api mode'
+    Assert-True (Test-Path -LiteralPath (Join-Path $cxRun 'lite-gateway\secure.json')) 'T43 legacy codex dir preserved'
+
+    $cxStop = Join-Path $fx.Dir 'codex-stopped'
+    New-Item -ItemType Directory -Force -Path (Join-Path $cxStop 'lite-gateway') | Out-Null
+    Write-Utf8 (Join-Path $cxStop 'lite-gateway\secure.json') $secJson
+    Write-Utf8 (Join-Path $cxStop 'lite-gateway-models.json') '{"models":[]}'
+    Write-Utf8 (Join-Path $cxStop '.tray-lite-gateway.json') '{"catalogManagedRaw":"\"x\"","gatewaySectionManaged":false}'
+    $oldCatRaw2 = Get-LiteGatewayQuotedRaw (Join-Path $cxStop 'lite-gateway-models.json')
+    $legacyToml2 = "model_provider = `"lite_gateway`"`r`nmodel = `"gpt-5`"`r`nmodel_catalog_json = $oldCatRaw2`r`n`r`n[model_providers.lite_gateway]`r`nname = `"Lite Gateway for Codex`"`r`nbase_url = `"http://127.0.0.1:4200/v1`"`r`nwire_api = `"responses`"`r`nrequires_openai_auth = false`r`nexperimental_bearer_token = `"$tokRun`"`r`n"
+    Write-Utf8 (Join-Path $cxStop 'config.toml') $legacyToml2
+    $script:test.Running = $false
+    $cxStopRes = Invoke-SwopWayCodexMigration $cxStop
+    Assert-True ($cxStopRes.Ok -and $cxStopRes.Migrated -and $cxStopRes.ConfigUpgraded) 'T43 stopped codex upgrades config.toml to swopway'
+    $upgradedToml = [IO.File]::ReadAllText((Join-Path $cxStop 'config.toml'), $utf8)
+    Assert-True ((Get-TopLevelValue $upgradedToml 'model_provider') -eq 'swopway') 'T43 upgraded model_provider is swopway'
+    Assert-True ($upgradedToml.Contains('[model_providers.swopway]') -and -not $upgradedToml.Contains('[model_providers.lite_gateway]')) 'T43 upgraded section replaced cleanly'
+    Assert-True ($upgradedToml.Contains('swopway-models.json')) 'T43 upgraded catalog points to swopway-models.json'
+    Assert-True (Test-Path -LiteralPath (Join-Path $cxStop 'lite-gateway\secure.json')) 'T43 stopped migration preserves legacy backup dir'
+
+    # 3. Dual-compat restore official default (swopway & legacy lite_gateway)
+    $mgLegacy = @{ CatalogManagedRaw = ''; WebSearchManagedRaw = ''; GatewaySectionManaged = $false; GatewaySectionHash = ''; CatalogOriginalPresent = $false; CatalogOriginalRaw = ''; WebSearchOriginalPresent = $false; WebSearchOriginalRaw = '' }
+    $restoredLegacy = Apply-LiteGatewayOfficialConfig $legacyToml2 'gpt-5' $mgLegacy $tokRun
+    Assert-True ((Get-TopLevelValue $restoredLegacy 'model_provider') -eq 'openai' -and -not $restoredLegacy.Contains('[model_providers.lite_gateway]')) 'T43 restore handles legacy lite_gateway'
+
+    $savedRoot43 = $script:codexRoot
+    try {
+        $script:codexRoot = $cxStop
+        $mgNew = Get-LiteGatewayManagedState
+        $restoredNew = Apply-LiteGatewayOfficialConfig $upgradedToml 'gpt-5' $mgNew $tokRun
+    } finally { $script:codexRoot = $savedRoot43 }
+    Assert-True ((Get-TopLevelValue $restoredNew 'model_provider') -eq 'openai' -and -not $restoredNew.Contains('[model_providers.swopway]')) 'T43 restore handles new swopway'
+
+    # Dual mutex protection in Restore-OfficialDefaults.ps1
+    foreach ($mName in @('Local\SwopWay', 'Local\LiteGatewayForAIAgent')) {
+        $mCreated = $false
+        $held = New-Object Threading.Mutex($true, $mName, [ref]$mCreated)
+        if (-not $mCreated) { $held.Dispose(); throw ('T43 mutex already held: ' + $mName) }
+        try {
+            $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tools\Restore-OfficialDefaults.ps1') -Silent
+            Assert-True ($LASTEXITCODE -ne 0) ('T43 Restore-OfficialDefaults refuses held mutex: ' + $mName)
+        } finally {
+            $held.ReleaseMutex()
+            $held.Dispose()
+        }
+    }
+
+    # 4. Update check release URL whitelist
+    Assert-True (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/SwopWay/releases/tag/v3.0') 'T43 accepts SwopWay release URL'
+    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com/aritob/lite-gateway-for-ai-agent/releases/tag/v2.24.1')) 'T43 rejects legacy repo release URL'
+    Assert-True (-not (Test-LiteGatewayReleaseUrl 'https://github.com.evil.test/aritob/SwopWay/releases/tag/v3.0')) 'T43 rejects spoofed host'
 }
 
 # ---------------------------------------------------------------- summary

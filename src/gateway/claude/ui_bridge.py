@@ -31,8 +31,8 @@ from .config_store import (
 )
 from .secrets import ProviderBindingError, SecretError, validate_master_key
 from .desktop_mode import DesktopModeError, inspect_desktop_mode, switch_desktop_mode, inspect_desktop_sync, sync_desktop_entry
-CONFIG = os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")
-LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "logs" / "thin-gateway.log"
+CONFIG = os.environ.get("SWOPWAY_CLAUDE_CONFIG") or os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")
+LOG = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SwopWay" / "logs" / "claude-gateway.log"
 
 PROTOCOL = 1
 MAX_REQUEST_BYTES = 1024 * 1024
@@ -345,10 +345,10 @@ def handle_request(text: str, actions: SettingsActions | None = None) -> dict[st
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Claude settings stdio bridge")
-    parser.add_argument("--config", default=os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG"))
+    parser.add_argument("--config", default=os.environ.get("SWOPWAY_CLAUDE_CONFIG") or os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG"))
     args = parser.parse_args(argv)
     if not args.config:
-        parser.error("--config or LITE_GATEWAY_CLAUDE_CONFIG is required")
+        parser.error("--config or SWOPWAY_CLAUDE_CONFIG is required")
     logging.disable(logging.CRITICAL)
     raw = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
     if len(raw) > MAX_REQUEST_BYTES:

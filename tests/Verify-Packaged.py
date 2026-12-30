@@ -21,7 +21,7 @@ from gateway.common.dpapi import unprotect_text
 from gateway.codex.state import get_control_pipe_name
 from test_state_control import CONTROL_TOKEN, LOCAL_TOKEN, make_doc, make_secure_doc
 
-EXE = ROOT / "runtime" / "gateway" / "lite-gateway.exe"
+EXE = ROOT / "runtime" / "gateway" / "swopway-gateway.exe"
 
 
 def port():
@@ -131,7 +131,7 @@ def run():
         staging.mkdir(parents=True)
         (staging / "secure.json").write_text(json.dumps(secure), encoding="utf-8")
         (staging / "routes.2.json").write_text(json.dumps(make_doc("model-b", generation=2)), encoding="utf-8")
-        identity = local / "LiteGateway" / "claude-runtime.json"
+        identity = local / "SwopWay" / "claude-runtime.json"
         args_c = [str(EXE), "claude", "--config", str(config), "--runtime-file", str(identity)]
         args_x = [str(EXE), "codex", "--state-dir", str(state), "--port", str(codex_port)]
         children = []

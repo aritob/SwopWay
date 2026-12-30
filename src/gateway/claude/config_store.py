@@ -26,7 +26,7 @@ server:
   default_anthropic_version: "2023-06-01"
 secrets:
   backend: dpapi
-  file: "%LOCALAPPDATA%/LiteGateway/secrets.dpapi"
+  file: "%LOCALAPPDATA%/SwopWay/secrets.dpapi"
 models:
   claude-example:
     upstream_model: example-model
@@ -42,7 +42,7 @@ class ModelKeyError(SecretError):
 
 
 def _default_secrets_file() -> Path:
-    return Path(os.path.expandvars(os.path.expanduser("%LOCALAPPDATA%/LiteGateway/secrets.dpapi"))).resolve()
+    return Path(os.path.expandvars(os.path.expanduser("%LOCALAPPDATA%/SwopWay/secrets.dpapi"))).resolve()
 
 
 def needs_initialization(path: str | Path) -> bool:

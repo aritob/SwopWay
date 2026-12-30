@@ -70,7 +70,7 @@ New-Item -ItemType Directory -Force -Path $stageDir, $distDir | Out-Null
 
 try {
     # Whitelist-only staging
-    Copy-FileStrict (Join-Path $root 'LiteGateway.exe') (Join-Path $stageDir 'LiteGateway.exe')
+    Copy-FileStrict (Join-Path $root 'SwopWay.exe') (Join-Path $stageDir 'SwopWay.exe')
     Copy-FileStrict (Join-Path $root 'VERSION') (Join-Path $stageDir 'VERSION')
     Copy-DirFiltered (Join-Path $root 'runtime\ui') (Join-Path $stageDir 'runtime\ui')
     Copy-DirFiltered (Join-Path $root 'runtime\gateway') (Join-Path $stageDir 'runtime\gateway')
@@ -85,9 +85,9 @@ try {
     # Verify required WinUI runtime assets
     $uiStage = Join-Path $stageDir 'runtime\ui'
     foreach ($name in @(
-        'LiteGateway.NativeUi.exe', 'App.xbf', 'MainWindow.xbf', 'HomeView.xbf',
+        'SwopWay.NativeUi.exe', 'App.xbf', 'MainWindow.xbf', 'HomeView.xbf',
         'ClaudeSettingsView.xbf', 'CodexSettingsView.xbf', 'ModelEditorDialog.xbf',
-        'ProviderEditorDialog.xbf', 'MasterKeyDialog.xbf', 'LiteGateway.NativeUi.pri',
+        'ProviderEditorDialog.xbf', 'MasterKeyDialog.xbf', 'SwopWay.NativeUi.pri',
         'Assets\app.ico', 'Assets\claude-icon.png', 'Assets\codex-icon.png'
     )) {
         if (-not (Test-Path -LiteralPath (Join-Path $uiStage $name))) {
@@ -97,7 +97,7 @@ try {
 
     # Verify gateway executable and reject pywin32 binaries
     $gwStage = Join-Path $stageDir 'runtime\gateway'
-    if (-not (Test-Path -LiteralPath (Join-Path $gwStage 'lite-gateway.exe'))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $gwStage 'swopway-gateway.exe'))) {
         throw 'Staged gateway executable missing.'
     }
     $unwantedGw = @(Get-ChildItem -LiteralPath $gwStage -Recurse -File | Where-Object {
@@ -126,7 +126,7 @@ try {
     $outputs = New-Object System.Collections.ArrayList
 
     if ($PortableZip) {
-        $zipPath = Join-Path $distDir "LiteGateway-Portable-v$Version-win-x64.zip"
+        $zipPath = Join-Path $distDir "SwopWay-Portable-v$Version-win-x64.zip"
         if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
         Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -CompressionLevel Optimal -Force
         [void]$outputs.Add($zipPath)
@@ -155,11 +155,11 @@ try {
     $useZh = if (Test-Path -LiteralPath $zhIsl -PathType Leaf) { '1' } else { '0' }
     Write-Host "Using ISCC: $iscc (ChineseSimplified.isl=$useZh)"
 
-    $issPath = Join-Path $root 'installer\LiteGateway.iss'
+    $issPath = Join-Path $root 'installer\SwopWay.iss'
     & $iscc "/DMyAppVersion=$Version" "/DMyNumericVersion=$numericVersion" "/DStageDir=$stageDir" "/DUseChineseSimplified=$useZh" $issPath
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
-    $setupPath = Join-Path $distDir "LiteGateway-Setup-v$Version-x64.exe"
+    $setupPath = Join-Path $distDir "SwopWay-Setup-v$Version-x64.exe"
     if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
         throw "Expected installer not found after ISCC run: $setupPath"
     }

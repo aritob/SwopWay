@@ -1,8 +1,8 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "2.14"
+  #define MyAppVersion "3.0"
 #endif
 #ifndef MyNumericVersion
-  #define MyNumericVersion "2.14.0.0"
+  #define MyNumericVersion "3.0.0.0"
 #endif
 #ifndef StageDir
   #error "StageDir must be supplied via /DStageDir=..."
@@ -13,14 +13,14 @@
 
 [Setup]
 AppId={{A7D3B9E4-8F1C-4B2E-9D61-5C4E2A7F8B10}
-AppName=Lite Gateway for AI Agent
+AppName=SwopWay
 AppVersion={#MyAppVersion}
 VersionInfoVersion={#MyNumericVersion}
 VersionInfoProductVersion={#MyNumericVersion}
 VersionInfoProductTextVersion={#MyAppVersion}
-AppPublisher=Lite Gateway for AI Agent
-DefaultDirName={localappdata}\Programs\Lite Gateway for AI Agent
-DefaultGroupName=Lite Gateway for AI Agent
+AppPublisher=SwopWay
+DefaultDirName={localappdata}\Programs\SwopWay
+DefaultGroupName=SwopWay
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -30,10 +30,10 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\src\tray\app.ico
 UninstallDisplayIcon={app}\src\tray\app.ico
-AppMutex=Local\LiteGatewayForAIAgent
+AppMutex=Local\SwopWay,Local\LiteGatewayForAIAgent
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=LiteGateway-Setup-v{#MyAppVersion}-x64
+OutputBaseFilename=SwopWay-Setup-v{#MyAppVersion}-x64
 
 [Languages]
 #if UseChineseSimplified == "1"
@@ -46,16 +46,24 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式:"; Flags: unchecked
 Name: "autostart"; Description: "开机自启动"; GroupDescription: "快捷方式:"
 
+[InstallDelete]
+Type: files; Name: "{userprograms}\Lite Gateway for AI Agent.lnk"
+Type: files; Name: "{userdesktop}\Lite Gateway for AI Agent.lnk"
+Type: files; Name: "{userstartup}\Lite Gateway for AI Agent.lnk"
+Type: files; Name: "{app}\LiteGateway.exe"
+Type: files; Name: "{app}\runtime\ui\LiteGateway.NativeUi.*"
+Type: files; Name: "{app}\runtime\gateway\lite-gateway.exe"
+
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Lite Gateway for AI Agent"; Filename: "{app}\LiteGateway.exe"; IconFilename: "{app}\src\tray\app.ico"; WorkingDir: "{app}"
-Name: "{userdesktop}\Lite Gateway for AI Agent"; Filename: "{app}\LiteGateway.exe"; IconFilename: "{app}\src\tray\app.ico"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userstartup}\Lite Gateway for AI Agent"; Filename: "{app}\LiteGateway.exe"; IconFilename: "{app}\src\tray\app.ico"; WorkingDir: "{app}"; Tasks: autostart
+Name: "{userprograms}\SwopWay"; Filename: "{app}\SwopWay.exe"; IconFilename: "{app}\src\tray\app.ico"; WorkingDir: "{app}"
+Name: "{userdesktop}\SwopWay"; Filename: "{app}\SwopWay.exe"; IconFilename: "{app}\src\tray\app.ico"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userstartup}\SwopWay"; Filename: "{app}\SwopWay.exe"; IconFilename: "{app}\src\tray\app.ico"; WorkingDir: "{app}"; Tasks: autostart
 
 [Run]
-Filename: "{app}\LiteGateway.exe"; Description: "启动 Lite Gateway for AI Agent"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\SwopWay.exe"; Description: "启动 SwopWay"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -65,7 +73,7 @@ var
 begin
   if (CurUninstallStep <> usUninstall) or UninstallSilent then
     exit;
-  if MsgBox('是否同时将仍指向本机网关的 Claude Code 与 Codex 配置恢复为官方默认（保留登录态与原有自定义条目）？请先退出 Lite Gateway 托盘，再选择是。',
+  if MsgBox('是否同时将仍指向本机网关的 Claude Code 与 Codex 配置恢复为官方默认（保留登录态与原有自定义条目）？请先退出 SwopWay 托盘，再选择是。',
             mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
     exit;
   Params := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' +

@@ -1,4 +1,4 @@
-# Isolated Lite Gateway Windows Desktop experiment entry.
+# Isolated SwopWay Windows Desktop experiment entry.
 # Pure ASCII, no BOM (Windows PowerShell 5.1).
 #
 # Modes:
@@ -159,7 +159,7 @@ function Get-TrialBlockers([int]$port) {
 }
 
 function Invoke-CheckMode {
-    Write-ExpLine "Lite Gateway isolated Windows Desktop trial - read-only check"
+    Write-ExpLine "SwopWay isolated Windows Desktop trial - read-only check"
     Write-ExpLine ("project: " + $projectRoot)
     $info = Get-TrialBlockers $GatewayPort
     $py = $info.Python
@@ -338,7 +338,7 @@ function Remove-TrialRootSafe([string]$root) {
 }
 
 function Invoke-TrialMode {
-    Write-ExpLine "Lite Gateway isolated Windows Desktop trial (temporary CODEX_HOME only)"
+    Write-ExpLine "SwopWay isolated Windows Desktop trial (temporary CODEX_HOME only)"
     $info = Get-TrialBlockers $GatewayPort
     if ($info.Blockers.Count -gt 0) {
         Write-ExpLine "BLOCKERS:"

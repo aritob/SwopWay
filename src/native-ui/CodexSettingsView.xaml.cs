@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed class ModelDraft : INotifyPropertyChanged
 {
@@ -199,7 +199,7 @@ public sealed partial class CodexSettingsView : UserControl
             ToolTipService.SetToolTip(CodexManageButton, "存在待确认配置切换，暂不支持操作网关");
             return;
         }
-        if (currentProvider == "lite_gateway")
+        if (currentProvider is "swopway" or "lite_gateway")
         {
             if (gatewayOnline)
             {
@@ -249,7 +249,7 @@ public sealed partial class CodexSettingsView : UserControl
         bool pending = !string.IsNullOrEmpty(pendingProvider) ||
             (!string.IsNullOrEmpty(pendingReason) && pendingReason.Contains("待"));
         ModeOfficialItem.IsChecked = !pending && currentProvider == "openai";
-        ModeApiItem.IsChecked = !pending && currentProvider == "lite_gateway";
+        ModeApiItem.IsChecked = !pending && currentProvider is "swopway" or "lite_gateway";
         bool canSwitch = !pending && !modeSwitchBusy && !codexManageBusy && !saving;
         ModeOfficialItem.IsEnabled = canSwitch;
         ModeApiItem.IsEnabled = canSwitch;
@@ -750,26 +750,26 @@ public sealed partial class CodexSettingsView : UserControl
         ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "openai", GatewayOnline = true });
         ClaudeSettingsView.Require(CodexWarningIcon.Visibility == Visibility.Visible && CodexGatewayStatus.Text == "账号登录，网关仍在运行" &&
             CodexManageButton.IsEnabled && Equals(CodexManageButton.Content, "停止网关"), "Codex exposes residual stop");
-        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "lite_gateway", GatewayOnline = true });
+        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "swopway", GatewayOnline = true });
         ClaudeSettingsView.Require((CodexGatewayStatus.Text ?? "") == "网关运行中" &&
             (CodexStatusHint.Text ?? "") == "API接入" &&
             !(CodexStatusHint.Text ?? "").Contains("模式") &&
             CodexManageButton.IsEnabled && Equals(CodexManageButton.Content, "重启网关"),
             "Codex status card shows online gateway");
-        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "lite_gateway", GatewayOnline = false, GatewayStatusReason = "" });
+        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "swopway", GatewayOnline = false, GatewayStatusReason = "" });
         ClaudeSettingsView.Require((CodexGatewayStatus.Text ?? "") == "网关已停止" &&
             (CodexStatusHint.Text ?? "") == "API接入" &&
             CodexManageButton.IsEnabled && Equals(CodexManageButton.Content, "启动网关"),
             "Codex status card shows stopped gateway with API hint");
-        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "lite_gateway", GatewayOnline = false, GatewayStatusReason = "网关已停止" });
+        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "swopway", GatewayOnline = false, GatewayStatusReason = "网关已停止" });
         ClaudeSettingsView.Require((CodexGatewayStatus.Text ?? "") == "网关已停止" &&
             (CodexStatusHint.Text ?? "") == "API接入",
             "Codex status card deduplicates stopped reason into API hint");
-        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "lite_gateway", GatewayOnline = false, GatewayStatusReason = "网关路由待恢复" });
+        ApplyCodexStatus(new UiMessage { Ok = true, CurrentProvider = "swopway", GatewayOnline = false, GatewayStatusReason = "网关路由待恢复" });
         ClaudeSettingsView.Require((CodexGatewayStatus.Text ?? "") == "网关已停止" &&
             (CodexStatusHint.Text ?? "") == "网关路由待恢复",
             "Codex status card preserves specific route recovery reason");
-        ApplyCodexStatus(new UiMessage { Ok = true, PendingProvider = "lite_gateway", PendingReason = "待确认" });
+        ApplyCodexStatus(new UiMessage { Ok = true, PendingProvider = "swopway", PendingReason = "待确认" });
         ClaudeSettingsView.Require((CodexGatewayStatus.Text ?? "") == "状态待确认" &&
             !CodexManageButton.IsEnabled,
             "Codex status card shows pending state");

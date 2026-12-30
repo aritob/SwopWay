@@ -383,7 +383,7 @@ class FirstRunInitializationTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.local_app_data = self.root / "localappdata"
         self.cfg_path = self.root / "config" / "config.thin.yaml"
-        self.default_store = self.local_app_data / "LiteGateway" / "secrets.dpapi"
+        self.default_store = self.local_app_data / "SwopWay" / "secrets.dpapi"
         self.actions = ui_bridge.SettingsActions(self.cfg_path)
 
     def call(self, action, **args):

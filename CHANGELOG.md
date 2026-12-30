@@ -1,6 +1,19 @@
 # 更新日志（Changelog）
 
-本文件记录 **Lite Gateway for AI Agent** 的主要版本演进（版本号按发布节奏独立维护；纯文档调整不单独发布构建产物）。
+本文件记录 **SwopWay**（原名 Lite Gateway for AI Agent）的主要版本演进（版本号按发布节奏独立维护；纯文档调整不单独发布构建产物）。
+
+## v3.0（2026-12-30）
+
+### 品牌重塑与原创图标
+- 正式更名为 **SwopWay**（目标仓库 `aritob/SwopWay`），替换全部窗口标题、托盘提示、桌面通知、故障诊断标题、安装包、便携包、快捷方式与文档文案。
+- 启用全新原创纯扁平 2D 双半圆 Twin-D 图标（深炭圆角底 + 纯白 + 松石青，12 档 `16–256px` 32bpp DIB 帧），同步应用于应用图标、WinUI 标题栏、托盘与安装程序。
+- 核心可执行文件与工程命名全面统一：`SwopWay.exe`、`SwopWay.NativeUi.exe`（命名空间 `SwopWay.NativeUi`）、`swopway-gateway.exe` 与 `installer/SwopWay.iss`。
+
+### 数据目录、托管标识更名与无损自动迁移
+- Claude Code 默认数据根目录迁移至 `%LOCALAPPDATA%\SwopWay`（`secrets.dpapi`、`claude-runtime.json`、`logs\claude-gateway.log`、`backups\claude-3p`），环境变量升级为 `SWOPWAY_CLAUDE_CONFIG` / `SWOPWAY_INSTALL_ROOT`（兼容回退旧环境变量）。
+- Codex 托管目录与配置标识全面升级为 `~/.codex/swopway/`、`swopway-models.json`、`.tray-swopway.json`、`swopway-ctrl-*` 与 `model_provider = "swopway"`，单实例互斥锁与更新检查白名单同步切换至 `Local\SwopWay` 与 `aritob/SwopWay`。
+- 升级首启自动执行安全无损迁移（SHA-256 逐字节校验、原子更新配置指针、保留旧原件目录作备份）；存在 `.pending`/挂起事务或旧网关仍在监听时中止迁移并保留现场；Codex 客户端正在运行时绝不强杀，并兼容识别历史 `lite_gateway` 与旧目录。
+- Inno Setup 严格保留原 `AppId`，支持从 `v2.x` 覆盖升级平滑替换为 `SwopWay` 并清理旧快捷方式/二进制；应用内与独立 `Restore-OfficialDefaults.ps1` 均双兼容 `swopway` 与历史 `lite_gateway` 并同时持有新旧互斥锁。
 
 ## v2.24.1（2026-12-29）
 

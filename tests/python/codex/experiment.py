@@ -359,7 +359,7 @@ def build_catalog(models: list[tuple[str, str]]) -> dict:
         entry = json.loads(json.dumps(template))
         entry["slug"] = slug
         entry["display_name"] = display
-        entry["description"] = "Isolated Lite Gateway trial model " + slug
+        entry["description"] = "Isolated SwopWay trial model " + slug
         entry["visibility"] = "list"
         entry["priority"] = 101 + index
         entry["default_reasoning_level"] = "low"
@@ -380,13 +380,13 @@ def write_trial_config(home: Path, gateway_port: int, local_token: str) -> None:
     catalog_text = json.dumps(build_catalog([("model-a", "Trial Model A"), ("model-b", "Trial Model B")]), ensure_ascii=False, indent=2)
     write_text_utf8(catalog_path, catalog_text)
     config_text = (
-        'model_provider = "lite_gateway"\n'
+        'model_provider = "swopway"\n'
         'model = "model-a"\n'
         'web_search = "disabled"\n'
         "model_catalog_json = '" + str(catalog_path).replace("'", "''") + "'\n"
         "\n"
-        "[model_providers.lite_gateway]\n"
-        'name = "Lite Gateway for Codex"\n'
+        "[model_providers.swopway]\n"
+        'name = "SwopWay"\n'
         'base_url = "http://127.0.0.1:{0}/v1"\n'
         'wire_api = "responses"\n'
         "requires_openai_auth = false\n"
@@ -675,7 +675,7 @@ def run_serve(root_arg: str, gateway_port: int) -> int:
         "modelB": "model-b",
     }
     write_json(root / "status.json", status)
-    server_thread = threading.Thread(target=server.run, name="lite-gateway-trial", daemon=True)
+    server_thread = threading.Thread(target=server.run, name="swopway-trial", daemon=True)
     server_thread.start()
     deadline = time.monotonic() + 15
     while not server.started and server_thread.is_alive() and time.monotonic() < deadline:
@@ -705,7 +705,7 @@ def run_serve(root_arg: str, gateway_port: int) -> int:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Lite Gateway isolated experiment helper")
+    parser = argparse.ArgumentParser(description="SwopWay isolated experiment helper")
     sub = parser.add_subparsers(dest="mode", required=True)
     p_self = sub.add_parser("selftest")
     p_self.add_argument("--keep", action="store_true")

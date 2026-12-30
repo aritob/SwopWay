@@ -42,8 +42,8 @@ jobs:
         shell: powershell
         run: |
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'src'
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'lite-gateway-ci-local'
-          $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'lite-gateway-ci-codex'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'swopway-ci-local'
+          $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'swopway-ci-codex'
           $tempDir = Join-Path $env:GITHUB_WORKSPACE 'build\ci-temp'
           New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA,$env:CODEX_HOME,$tempDir | Out-Null
           $env:TEMP = python -c "import os,sys; print(os.path.realpath(sys.argv[1]))" $tempDir
@@ -68,9 +68,9 @@ jobs:
           $env:TMP = $env:TEMP
           New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA,$env:CODEX_HOME,$env:TEMP | Out-Null
           # T19 requires a desktop; T38/T40 require a prebuilt gateway.
-          foreach ($case in @('T01','T02','T03','T34','T35','T36','T37','T39','T41','T42')) {
+          foreach ($case in @('T01','T02','T03','T34','T35','T36','T37','T39','T41','T42','T43')) {
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/Run-CodexTests.ps1 -Only $case
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: Build WinUI
-        run: dotnet build src/native-ui/LiteGateway.NativeUi.csproj -c Release -p:Platform=x64 -p:NuGetAudit=false
+        run: dotnet build src/native-ui/SwopWay.NativeUi.csproj -c Release -p:Platform=x64 -p:NuGetAudit=false

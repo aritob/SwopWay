@@ -19,8 +19,8 @@ from gateway.claude.secrets import write_dpapi_store
 
 
 def run():
-    ui = Path(os.environ.get("LITE_GATEWAY_TEST_UI", ROOT / "runtime" / "ui" / "LiteGateway.NativeUi.exe"))
-    gateway = ROOT / "runtime" / "gateway" / "lite-gateway.exe"
+    ui = Path(os.environ.get("SWOPWAY_TEST_UI", os.environ.get("LITE_GATEWAY_TEST_UI", ROOT / "runtime" / "ui" / "SwopWay.NativeUi.exe")))
+    gateway = ROOT / "runtime" / "gateway" / "swopway-gateway.exe"
     if not ui.is_file() or not gateway.is_file():
         raise AssertionError("build artifacts are missing")
     with tempfile.TemporaryDirectory(prefix="ui-protocol-", dir=ROOT / "build") as temp:
@@ -84,7 +84,7 @@ def run():
             if not {"ready", "trayReady"}.issubset(seen):
                 raise AssertionError("native UI handshake timed out")
             send(type="init", gatewayExe=str(gateway), claudeConfigPath=str(config))
-            send(type="openSettings", sessionId="fixture-session", currentProvider="lite_gateway",
+            send(type="openSettings", sessionId="fixture-session", currentProvider="swopway",
                  initialTab="home", rows=[], official=[], levels=[], gatewayOnline=True,
                  claudeStatus="healthy", claudeSummary="fixture ready", claudePort=4100,
                  claudeRunning=True, claudeCanControl=True)
@@ -109,7 +109,7 @@ def run():
             assert codex_status.get("requestId", 0) > 0
             assert codex_status.get("sessionId") == "fixture-session" and codex_status.get("refreshRows") is True
             send(type="codexStatusResult", requestId=codex_status["requestId"], ok=True,
-                 currentProvider="lite_gateway", gatewayOnline=True, gatewayStatusReason="",
+                 currentProvider="swopway", gatewayOnline=True, gatewayStatusReason="",
                  sessionId="fixture-session", refreshToken="fixture-token",
                  rows=[{"rowId": "r0", "label": "Reloaded fixture", "provider": "fixture", "models": []}])
             accepted = wait_for("codexAcceptRefresh")
@@ -122,7 +122,7 @@ def run():
             editing_status = wait_for("codexStatus")
             assert editing_status.get("refreshRows") is False
             send(type="codexStatusResult", requestId=editing_status["requestId"], ok=True,
-                 currentProvider="lite_gateway", gatewayOnline=True, sessionId="fixture-session",
+                 currentProvider="swopway", gatewayOnline=True, sessionId="fixture-session",
                  refreshToken="ignored-token", rows=[{"rowId": "r1", "label": "Must not replace", "provider": "other"}])
             refresh_event = wait_for("uiTestEvent", predicate=lambda m: m.get("action") == "codexRefreshResult")
             assert refresh_event.get("requestSeq") == 1 and refresh_event.get("text") == "Reloaded fixture"
@@ -133,13 +133,13 @@ def run():
             home_codex_manage = wait_for("codexManage")
             assert home_codex_manage.get("action") == "restart"
             send(type="codexManageResult", requestId=home_codex_manage["requestId"], ok=True,
-                 currentProvider="lite_gateway", gatewayOnline=True, message="fixture restarted")
+                 currentProvider="swopway", gatewayOnline=True, message="fixture restarted")
 
             send(type="uiTestCommand", text="codexManage")
             codex_manage = wait_for("codexManage")
             assert codex_manage.get("action") == "restart"
             send(type="codexManageResult", requestId=codex_manage["requestId"], ok=True,
-                 currentProvider="lite_gateway", gatewayOnline=True, message="fixture restarted")
+                 currentProvider="swopway", gatewayOnline=True, message="fixture restarted")
 
             send(type="uiTestCommand", text="codexOpenLog")
             open_log = wait_for("openCodexLog")
@@ -172,7 +172,7 @@ def run():
             switch_mode = wait_for("codexSwitchMode")
             assert switch_mode.get("modeId") == "api"
             send(type="codexModeResult", requestId=switch_mode["requestId"], ok=True,
-                 currentProvider="lite_gateway", gatewayOnline=True, message="ok")
+                 currentProvider="swopway", gatewayOnline=True, message="ok")
 
             send(type="codexStatusPush", ok=True, currentProvider="openai", gatewayOnline=False, message="switched")
             send(type="codexStatusPush", ok=True, currentProvider="openai", gatewayOnline=True, message="residual")
@@ -184,7 +184,7 @@ def run():
             codex_stop_detail = wait_for("codexManage", predicate=lambda m: m.get("action") == "stop")
             send(type="codexManageResult", requestId=codex_stop_detail["requestId"], ok=True,
                  currentProvider="openai", gatewayOnline=False, message="fixture")
-            send(type="codexStatusPush", ok=True, currentProvider="lite_gateway", gatewayOnline=True, message="switched")
+            send(type="codexStatusPush", ok=True, currentProvider="swopway", gatewayOnline=True, message="switched")
 
             send(type="uiTestCommand", text="claudeSwitchMode")
             claude_switch = wait_for("claudeSwitchMode")
@@ -234,7 +234,7 @@ def run():
             save_msg = wait_for("settingsSave")
             assert save_msg.get("immediate") is True
             send(type="settingsResult", sessionId=save_msg["sessionId"], ok=True, close=False,
-                 rows=[], currentProvider="lite_gateway", gatewayOnline=True, message="ok")
+                 rows=[], currentProvider="swopway", gatewayOnline=True, message="ok")
 
             send(type="uiTestCommand", text="claudeSettingsList")
             cs_msg = wait_for("claudeSettings")

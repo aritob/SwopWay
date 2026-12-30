@@ -27,7 +27,7 @@ from .routing import RouteSnapshot, upstream_responses_url
 from .security import SecurityError, authenticate_local, build_upstream_headers, constant_time_equal, validate_local_headers
 
 
-logger = logging.getLogger("lite_gateway")
+logger = logging.getLogger("swopway")
 
 DEFAULT_MAX_REQUEST_BYTES = 128 * 1024 * 1024
 DEFAULT_MAX_NONSTREAM_BYTES = 128 * 1024 * 1024
@@ -134,7 +134,7 @@ def create_app(
                     pass
 
     app = FastAPI(
-        title="Lite Gateway for Codex",
+        title="SwopWay Codex Gateway",
         version=version,
         docs_url=None,
         redoc_url=None,

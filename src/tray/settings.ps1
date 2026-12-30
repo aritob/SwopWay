@@ -1502,7 +1502,7 @@ function Get-ValidationErrors($rows, $st) {
             $ids[$id] = $true
         }
         if ($id -eq "openai") { [void]$errs.Add("openai 是内置提供商，不能再建一个同名的第三方") }
-        if ($id -eq (Get-LiteGatewayProviderId)) { [void]$errs.Add("lite_gateway 是本机网关保留 ID，不能作为第三方提供商 ID") }
+        if ($id -eq (Get-LiteGatewayProviderId) -or $id -eq 'lite_gateway') { [void]$errs.Add("$id 是本机网关保留 ID，不能作为第三方提供商 ID") }
 
         $legacyCatalogManaged = ($st -is [System.Collections.IDictionary]) -and $st.ContainsKey("LegacyCatalogManaged") -and [bool]$st.LegacyCatalogManaged
         $urlCheck = Test-GatewayBaseUrl ([string]$r.BaseUrl)
@@ -2758,9 +2758,10 @@ function ConvertTo-OldRowsSnapshot($rows) {
 }
 
 
-# ---------------- Lite Gateway for Codex 正式接入 ----------------
+# ---------------- SwopWay for Codex 正式接入 ----------------
 
-function Get-LiteGatewayProviderId { return "lite_gateway" }
+function Get-LiteGatewayProviderId { return "swopway" }
+function Get-LiteGatewayLegacyProviderId { return "lite_gateway" }
 function Get-LiteGatewayPort { return 4200 }
 function Get-LiteGatewayBaseUrl { return "http://127.0.0.1:4200/v1" }
 function Get-LiteGatewayControlBaseUrl { return "http://127.0.0.1:4200/control" }
@@ -2769,18 +2770,21 @@ function Get-LiteGatewayCodexRoot {
     if ($global:codexRoot) { return [string]$global:codexRoot }
     return (Resolve-CodexRoot)
 }
-function Get-LiteGatewayDir { return (Join-Path (Get-LiteGatewayCodexRoot) "lite-gateway") }
+function Get-LiteGatewayDir { return (Join-Path (Get-LiteGatewayCodexRoot) "swopway") }
+function Get-LiteGatewayLegacyDir { return (Join-Path (Get-LiteGatewayCodexRoot) "lite-gateway") }
 function Get-LiteGatewaySecurePath { return (Join-Path (Get-LiteGatewayDir) "secure.json") }
 function Get-LiteGatewayActivePath { return (Join-Path (Get-LiteGatewayDir) "active.json") }
 function Get-LiteGatewayRuntimePath { return (Join-Path (Get-LiteGatewayDir) "runtime.json") }
-function Get-LiteGatewayCatalogPath { return (Join-Path (Get-LiteGatewayCodexRoot) "lite-gateway-models.json") }
-function Get-LiteGatewayManagedPath { return (Join-Path (Get-LiteGatewayCodexRoot) ".tray-lite-gateway.json") }
+function Get-LiteGatewayCatalogPath { return (Join-Path (Get-LiteGatewayCodexRoot) "swopway-models.json") }
+function Get-LiteGatewayLegacyCatalogPath { return (Join-Path (Get-LiteGatewayCodexRoot) "lite-gateway-models.json") }
+function Get-LiteGatewayManagedPath { return (Join-Path (Get-LiteGatewayCodexRoot) ".tray-swopway.json") }
+function Get-LiteGatewayLegacyManagedPath { return (Join-Path (Get-LiteGatewayCodexRoot) ".tray-lite-gateway.json") }
 function Get-LiteGatewayModeOfficialId { return "official" }
 function Get-LiteGatewayModeApiId { return "api" }
 
 function Get-LiteGatewayCurrentModeFromText([string]$text) {
     $prov = Get-TopLevelValue $text "model_provider"
-    if ($prov -eq (Get-LiteGatewayProviderId)) { return (Get-LiteGatewayModeApiId) }
+    if ($prov -eq (Get-LiteGatewayProviderId) -or $prov -eq (Get-LiteGatewayLegacyProviderId)) { return (Get-LiteGatewayModeApiId) }
     if ($prov -eq "openai") { return (Get-LiteGatewayModeOfficialId) }
     return "legacy"
 }
@@ -2815,7 +2819,7 @@ function ConvertTo-GatewayBaseUrl([string]$url) {
     $path = $path.TrimEnd("/")
     $port = $u.Port
     $isDefault = (($scheme -eq "https" -and $port -eq 443) -or ($scheme -eq "http" -and $port -eq 80))
-    if ($isLoopback -and $port -eq (Get-LiteGatewayPort)) { throw "接口地址不能指向本机 Lite Gateway 自身" }
+    if ($isLoopback -and $port -eq (Get-LiteGatewayPort)) { throw "接口地址不能指向本机 SwopWay 自身" }
     $hostPart = if ($hostName.Contains(":")) { "[" + $hostName.Trim("[", "]") + "]" } else { $hostName }
     $authority = if ($isDefault -or $port -le 0) { $hostPart } else { $hostPart + ":" + $port }
     return ($scheme + "://" + $authority + $path)
@@ -3096,9 +3100,9 @@ function Get-LiteGatewayQuotedRaw([string]$value) {
     return '"' + ([string]$value).Replace('\', '\\').Replace('"', '\"') + '"'
 }
 
-function Get-LiteGatewayExpectedSectionBody([string]$localToken, [string]$nl = "`r`n") {
+function Get-LiteGatewayExpectedSectionBody([string]$localToken, [string]$nl = "`r`n", [string]$displayName = "SwopWay") {
     return (@(
-        'name = "Lite Gateway for Codex"'
+        ('name = "' + $displayName + '"')
         ('base_url = "' + (Get-LiteGatewayBaseUrl) + '"')
         'wire_api = "responses"'
         'requires_openai_auth = false'
@@ -3112,35 +3116,51 @@ function Get-LiteGatewaySectionHash([string]$body) {
     return (Get-TextSha256 $norm)
 }
 
-function Test-LiteGatewaySectionOwnership([string]$text, $managed, [string]$localToken = "") {
-    $id = Get-LiteGatewayProviderId
+function Test-LiteGatewaySingleSectionOwnership([string]$text, [string]$id, $managed, [string]$localToken = "", [bool]$allowLegacyNames = $false) {
     $sections = @(Get-ConfigSections $text | Where-Object { $_.Name -eq ("model_providers." + $id) })
-    if ($sections.Count -gt 1) { throw "config.toml 里 [model_providers.lite_gateway] 重复，不能自动改写" }
-    if ($sections.Count -eq 0) { return @{ Present = $false; Owned = $true } }
+    if ($sections.Count -gt 1) { throw "config.toml 里 [model_providers.$id] 重复，不能自动改写" }
+    if ($sections.Count -eq 0) { return @{ Present = $false; Owned = $true; Id = $id } }
     $sec = $sections[0]
     $body = $text.Substring($sec.HeaderEnd, $sec.End - $sec.HeaderEnd)
     $bodyHash = Get-LiteGatewaySectionHash $body
     if ($managed -and [bool]$managed.GatewaySectionManaged) {
         if ([string]$managed.GatewaySectionHash -and (Test-StrEq $bodyHash ([string]$managed.GatewaySectionHash))) {
-            return @{ Present = $true; Owned = $true }
+            return @{ Present = $true; Owned = $true; Id = $id }
         }
-        throw "config.toml 的 [model_providers.lite_gateway] 已被外部修改，停止切换以免覆盖"
+        if (-not $allowLegacyNames) {
+            throw "config.toml 的 [model_providers.$id] 已被外部修改，停止切换以免覆盖"
+        }
     }
-    # 兼容 022 升级前未写 section hash 的已有托管段：仅当处于已托管目录态且五键与本地令牌完全一致才认领。
-    if ($managed -and [string]$managed.CatalogManagedRaw -and $localToken) {
+    # 兼容升级前未写 section hash 或旧名称的已有托管段：仅当五键与本机回环地址/令牌完全一致才认领。
+    if ($managed -and ([string]$managed.CatalogManagedRaw -or $allowLegacyNames) -and $localToken) {
         $normLines = @((($body -replace "`r`n", "`n").Trim()) -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
-        $expectedLines = @(
-            'name = "Lite Gateway for Codex"'
-            ('base_url = "' + (Get-LiteGatewayBaseUrl) + '"')
-            'wire_api = "responses"'
-            'requires_openai_auth = false'
-            ('experimental_bearer_token = "' + $localToken + '"')
-        )
-        if ($normLines.Count -eq $expectedLines.Count -and (($normLines -join "`n") -ceq ($expectedLines -join "`n"))) {
-            return @{ Present = $true; Owned = $true }
+        $names = if ($allowLegacyNames) { @("SwopWay", "Lite Gateway for Codex") } else { @("SwopWay", "Lite Gateway for Codex") }
+        foreach ($nm in $names) {
+            $expectedLines = @(
+                ('name = "' + $nm + '"')
+                ('base_url = "' + (Get-LiteGatewayBaseUrl) + '"')
+                'wire_api = "responses"'
+                'requires_openai_auth = false'
+                ('experimental_bearer_token = "' + $localToken + '"')
+            )
+            if ($normLines.Count -eq $expectedLines.Count -and (($normLines -join "`n") -ceq ($expectedLines -join "`n"))) {
+                return @{ Present = $true; Owned = $true; Id = $id }
+            }
         }
     }
-    throw "config.toml 里已存在用户自定义的 [model_providers.lite_gateway] 段，停止切换以免覆盖"
+    throw "config.toml 里已存在用户自定义的 [model_providers.$id] 段，停止切换以免覆盖"
+}
+
+function Test-LiteGatewaySectionOwnership([string]$text, $managed, [string]$localToken = "") {
+    $id = Get-LiteGatewayProviderId
+    $legacyId = Get-LiteGatewayLegacyProviderId
+    $newRes = Test-LiteGatewaySingleSectionOwnership $text $id $managed $localToken $false
+    $legacySections = @(Get-ConfigSections $text | Where-Object { $_.Name -eq ("model_providers." + $legacyId) })
+    $legacyPresent = ($legacySections.Count -gt 0)
+    if ($legacyPresent) {
+        $null = Test-LiteGatewaySingleSectionOwnership $text $legacyId $managed $localToken $true
+    }
+    return @{ Present = ([bool]$newRes.Present -or $legacyPresent); NewPresent = [bool]$newRes.Present; LegacyPresent = $legacyPresent; Owned = $true }
 }
 
 function Test-LiteGatewayProjectionOwnership($managed) {
@@ -3149,7 +3169,7 @@ function Test-LiteGatewayProjectionOwnership($managed) {
     if ($managed -and [bool]$managed.ProjectionManaged) {
         $h = Get-FileSha256 $projPath
         if ([string]$managed.ProjectionHash -and -not (Test-StrEq $h ([string]$managed.ProjectionHash))) {
-            throw "lite-gateway-models.json 已被外部修改，停止切换以免覆盖"
+            throw "swopway-models.json 已被外部修改，停止切换以免覆盖"
         }
         return @{ Exists = $true; Owned = $true }
     }
@@ -3159,22 +3179,28 @@ function Test-LiteGatewayProjectionOwnership($managed) {
             if ($doc -and ($null -ne $doc["models"])) { return @{ Exists = $true; Owned = $true } }
         } catch { }
     }
-    throw "已存在用户自定义的 lite-gateway-models.json，停止覆盖"
+    throw "已存在用户自定义的 swopway-models.json，停止覆盖"
 }
 
 function Set-LiteGatewayProviderSectionText([string]$text, [string]$localToken, $managed = $null) {
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $body = Get-LiteGatewayExpectedSectionBody $localToken $nl
+    $body = Get-LiteGatewayExpectedSectionBody $localToken $nl "SwopWay"
     $id = Get-LiteGatewayProviderId
-    $sections = @(Get-ConfigSections $text | Where-Object { $_.Name -eq ("model_providers." + $id) })
-    if ($sections.Count -gt 1) { throw "config.toml 里 [model_providers.lite_gateway] 重复，不能自动改写" }
+    $legacyId = Get-LiteGatewayLegacyProviderId
+    $null = Test-LiteGatewaySectionOwnership $text $managed $localToken
+    $out = $text
+    $legacySections = @(Get-ConfigSections $out | Where-Object { $_.Name -eq ("model_providers." + $legacyId) })
+    if ($legacySections.Count -eq 1) {
+        $out = Remove-ProviderSectionText $out $legacyId
+    }
+    $sections = @(Get-ConfigSections $out | Where-Object { $_.Name -eq ("model_providers." + $id) })
+    if ($sections.Count -gt 1) { throw "config.toml 里 [model_providers.$id] 重复，不能自动改写" }
     if ($sections.Count -eq 1) {
-        $null = Test-LiteGatewaySectionOwnership $text $managed $localToken
         $sec = $sections[0]
-        $out = $text.Substring(0, $sec.HeaderEnd) + $nl + $body + $nl + $text.Substring($sec.End)
+        $out = $out.Substring(0, $sec.HeaderEnd) + $nl + $body + $nl + $out.Substring($sec.End)
     } else {
-        $suffix = if ($text.EndsWith("`n")) { "" } else { $nl }
-        $out = $text + $suffix + $nl + "[model_providers." + $id + "]" + $nl + $body + $nl
+        $suffix = if ($out.EndsWith("`n")) { "" } else { $nl }
+        $out = $out + $suffix + $nl + "[model_providers." + $id + "]" + $nl + $body + $nl
     }
     if ($managed) {
         $managed.GatewaySectionManaged = $true
@@ -3636,12 +3662,17 @@ function Apply-LiteGatewayApiConfig([string]$text, [string]$model, [string]$loca
         $managed.CatalogOriginalPresent = $false
         $managed.CatalogOriginalRaw = ""
     }
+    $curCatalogLegacyRaw = Get-LiteGatewayQuotedRaw (Get-LiteGatewayLegacyCatalogPath)
+    $curCatalogOldProj = ($curCatalog.Present -and ([string]$curCatalog.Raw -eq $curCatalogLegacyRaw))
+    if ($curCatalogOldProj) {
+        $managed.CatalogManagedRaw = Get-LiteGatewayQuotedRaw (Get-LiteGatewayCatalogPath)
+    }
     if (-not $managed.CatalogManagedRaw) {
-        $managed.CatalogOriginalPresent = ([bool]$curCatalog.Present -and (-not $curCatalogLegacy))
+        $managed.CatalogOriginalPresent = ([bool]$curCatalog.Present -and (-not $curCatalogLegacy) -and (-not $curCatalogOldProj))
         $managed.CatalogOriginalRaw = if ($managed.CatalogOriginalPresent) { [string]$curCatalog.Raw } else { "" }
         $managed.CatalogManagedRaw = Get-LiteGatewayQuotedRaw (Get-LiteGatewayCatalogPath)
     }
-    if ($curCatalog.Present -and (-not $curCatalogLegacy) -and ([string]$curCatalog.Raw -ne [string]$managed.CatalogOriginalRaw) -and ([string]$curCatalog.Raw -ne [string]$managed.CatalogManagedRaw)) {
+    if ($curCatalog.Present -and (-not $curCatalogLegacy) -and (-not $curCatalogOldProj) -and ([string]$curCatalog.Raw -ne [string]$managed.CatalogOriginalRaw) -and ([string]$curCatalog.Raw -ne [string]$managed.CatalogManagedRaw)) {
         throw "config.toml 的 model_catalog_json 已被外部修改，停止切换以免覆盖"
     }
     if (-not $managed.WebSearchManagedRaw) {
@@ -3667,7 +3698,8 @@ function Apply-LiteGatewayOfficialConfig([string]$text, [string]$model, $managed
     $curCatalogLegacy = ($curCatalog.Present -and (Test-IsLegacyManagedCatalogRaw ([string]$curCatalog.Raw)))
     $origCatalogLegacy = (([string]$managed.CatalogOriginalRaw) -and (Test-IsLegacyManagedCatalogRaw ([string]$managed.CatalogOriginalRaw)))
     $projRaw = Get-LiteGatewayQuotedRaw (Get-LiteGatewayCatalogPath)
-    $curCatalogProjection = ($curCatalog.Present -and ([string]$curCatalog.Raw -eq $projRaw))
+    $legacyProjRaw = Get-LiteGatewayQuotedRaw (Get-LiteGatewayLegacyCatalogPath)
+    $curCatalogProjection = ($curCatalog.Present -and (([string]$curCatalog.Raw -eq $projRaw) -or ([string]$curCatalog.Raw -eq $legacyProjRaw)))
     if ($curCatalog.Present -and (-not $curCatalogLegacy) -and (-not $curCatalogProjection) -and
         ([string]$curCatalog.Raw -ne [string]$managed.CatalogOriginalRaw) -and
         ([string]$managed.CatalogManagedRaw -or $origCatalogLegacy)) {
@@ -3703,8 +3735,11 @@ function Apply-LiteGatewayOfficialConfig([string]$text, [string]$model, $managed
             $new = Remove-LiteGatewayTopLevelKey $new "web_search"
         }
     }
-    if ([bool]$secOwn.Present) {
+    if ([bool]$secOwn.NewPresent) {
         $new = Remove-ProviderSectionText $new (Get-LiteGatewayProviderId)
+    }
+    if ([bool]$secOwn.LegacyPresent) {
+        $new = Remove-ProviderSectionText $new (Get-LiteGatewayLegacyProviderId)
     }
     $managed.CatalogManagedRaw = ""
     $managed.WebSearchManagedRaw = ""
@@ -3726,7 +3761,7 @@ function Get-LiteGatewayPreReleaseBackupPath {
 }
 
 function Get-LiteGatewayRollbackManifestPath {
-    return (Join-Path $script:codexRoot ".tray-lite-gateway-rollback.json")
+    return (Join-Path $script:codexRoot ".tray-swopway-rollback.json")
 }
 
 function Get-LiteGatewayFileDigest([string]$path) {
@@ -3763,7 +3798,7 @@ function New-LiteGatewayPreReleaseBackup {
     }
     $doc = [ordered]@{
         version = 1
-        product = "Lite Gateway for Codex"
+        product = "SwopWay"
         createdAt = (Get-Date).ToString("o")
         files = $files
         legacyEntries = @()
@@ -3806,11 +3841,11 @@ function Update-LiteGatewayRollbackManifest {
         "config.toml" = $cfg
         "models.json" = $catalog
         ".tray-providers.json" = [string]$script:providersFile
-        "lite-gateway-models.json" = (Get-LiteGatewayCatalogPath)
-        "lite-gateway-common.json" = (Get-LiteGatewayManagedPath)
-        "lite-gateway/secure.json" = (Get-LiteGatewaySecurePath)
-        "lite-gateway/active.json" = (Get-LiteGatewayActivePath)
-        "lite-gateway/runtime.json" = (Get-LiteGatewayRuntimePath)
+        "swopway-models.json" = (Get-LiteGatewayCatalogPath)
+        "swopway-common.json" = (Get-LiteGatewayManagedPath)
+        "swopway/secure.json" = (Get-LiteGatewaySecurePath)
+        "swopway/active.json" = (Get-LiteGatewayActivePath)
+        "swopway/runtime.json" = (Get-LiteGatewayRuntimePath)
     }
     foreach ($name in @($paths.Keys)) {
         $p = [string]$paths[$name]
@@ -3882,7 +3917,7 @@ function Invoke-LiteGatewayRollback {
         $r = Restore-LiteGatewayBackupItemCore $backup $name $manifest
         if ([bool]$r.Ok) { [void]$restored.Add($name) } else { [void]$skipped.Add(@{ Name = $name; Reason = [string]$r.Reason }) }
     }
-    foreach ($name in @("lite-gateway-models.json", "lite-gateway-common.json")) {
+    foreach ($name in @("swopway-models.json", "swopway-common.json")) {
         try {
             $target = Join-Path $script:codexRoot $name
             $mf = Get-ObjProp $manifest "managedFiles"
@@ -4155,7 +4190,7 @@ function Get-LiteGatewayExpectedPipeName([string]$stateDir, [int]$port = 4200) {
     $norm = ""
     try { $norm = [IO.Path]::GetFullPath($stateDir).TrimEnd('\').ToLowerInvariant() } catch { $norm = ([string]$stateDir).ToLowerInvariant() }
     $hash = (Get-TextSha256 ($norm + "|" + [string]$port)).ToLowerInvariant()
-    return ("lite-gateway-ctrl-" + $hash.Substring(0, 16))
+    return ("swopway-ctrl-" + $hash.Substring(0, 16))
 }
 
 function Ensure-LiteGatewayProcessNative {
@@ -4458,7 +4493,7 @@ function Get-LiteGatewayRuntimeInfo {
         $info = Get-LiteGatewayOsProcessInfo $out.Pid
         if (-not [bool]$info.Exists) { return $out }
         $pname = ([string]$info.ProcessName).ToLowerInvariant()
-        if ($pname -notmatch '^(python|pythonw|lite-gateway|gateway)$') { return $out }
+        if ($pname -notmatch '^(python|pythonw|swopway-gateway|lite-gateway|gateway)$') { return $out }
         if (-not (Test-StrEq ([string]$info.StartTicks) ([string]$out.StartTicks))) { return $out }
         $meSid = Get-LiteGatewayCurrentUserSid
         if ($meSid -and ([string]$info.UserSid) -and (-not (Test-StrEq ([string]$info.UserSid) $meSid))) { return $out }
@@ -4488,12 +4523,12 @@ function Test-IsGatewayExecutablePath([string]$exePath, $spec) {
         if ($norm -ieq (Normalize-LegacyPathSafe ([string]$spec.Exe))) { return $true }
     }
     $leaf = [IO.Path]::GetFileName($norm)
-    if ($leaf -ieq "lite-gateway.exe" -or $leaf -ieq "gateway.exe") {
+    if ($leaf -ieq "swopway-gateway.exe" -or $leaf -ieq "lite-gateway.exe" -or $leaf -ieq "gateway.exe") {
         $parent = [IO.Path]::GetDirectoryName($norm)
         $grand = if ($parent) { [IO.Path]::GetDirectoryName($parent) } else { "" }
         $great = if ($grand) { [IO.Path]::GetDirectoryName($grand) } else { "" }
         if ($grand -and ([IO.Path]::GetFileName($grand) -ieq "gateway") -and $great -and
-            (([IO.Path]::GetFileName($great) -ieq "LiteGatewayForCodex") -or ([IO.Path]::GetFileName($great) -ieq "ModelProviderSwitchForCodex"))) {
+            (([IO.Path]::GetFileName($great) -ieq "SwopWay") -or ([IO.Path]::GetFileName($great) -ieq "LiteGatewayForCodex") -or ([IO.Path]::GetFileName($great) -ieq "ModelProviderSwitchForCodex"))) {
             return $true
         }
     }
@@ -4555,7 +4590,7 @@ function Test-LiteGatewayOwnership([int]$port = 0) {
     }
     $spec = Get-LiteGatewayLaunchSpec (Get-LiteGatewayDir)
     if (-not (Test-IsGatewayExecutablePath ([string]$procInfo.ExePath) $spec)) {
-        return @{ State = "UnknownOrOccupied"; Runtime = $rt; Handshake = $null; Reason = "监听进程路径不属于 Lite Gateway，未发送令牌或终止"; ExpectedGeneration = 0; ActualGeneration = 0 }
+        return @{ State = "UnknownOrOccupied"; Runtime = $rt; Handshake = $null; Reason = "监听进程路径不属于 SwopWay，未发送令牌或终止"; ExpectedGeneration = 0; ActualGeneration = 0 }
     }
 
     $pipeName = if ($rt.PipeName) { [string]$rt.PipeName } else { Get-LiteGatewayExpectedPipeName (Get-LiteGatewayDir) $port }
@@ -4599,7 +4634,7 @@ function Get-LiteGatewayLaunchSpec([string]$stateDir) {
     if ($script:appDir) { [void]$candidates.Add((Join-Path $script:appDir "gateway")) }
     foreach ($d in $candidates) {
         if (-not $d) { continue }
-        foreach ($name in @("lite-gateway.exe", "gateway.exe")) {
+        foreach ($name in @("swopway-gateway.exe", "lite-gateway.exe", "gateway.exe")) {
             $exe = Join-Path $d $name
             if (Test-Path -LiteralPath $exe) {
                 return @{ Exe = $exe; Args = @("codex", "--state-dir", ('"' + $stateDir + '"'), "--port", $port); WorkDir = $d; Kind = "packaged" }
@@ -5245,4 +5280,242 @@ function Invoke-LiteGatewayPostCommit([int]$generation) {
     }
     $err = "已保存，网关未生效" + $freezeErr
     return @{ Ok = $false; Restarted = $false; Error = $err }
+}
+
+
+# ---------------- SwopWay v3.0 安全无损自动迁移 ----------------
+
+function Invoke-SwopWayDataDirMigration([string]$OldRoot = '', [string]$NewRoot = '', [string]$ClaudeConfigPath = '', [string]$RuntimeFilePath = '') {
+    $localAppData = [string]$env:LOCALAPPDATA
+    if (-not $OldRoot) { $OldRoot = Join-Path $localAppData 'LiteGateway' }
+    if (-not $NewRoot) { $NewRoot = Join-Path $localAppData 'SwopWay' }
+    if (-not $ClaudeConfigPath) {
+        $cfgVar = Get-Variable -Name lgClaudeConfigPath -ValueOnly -ErrorAction SilentlyContinue
+        if ($cfgVar) { $ClaudeConfigPath = [string]$cfgVar }
+    }
+    if (-not $RuntimeFilePath) { $RuntimeFilePath = Join-Path $OldRoot 'claude-runtime.json' }
+
+    if (-not (Test-Path -LiteralPath $OldRoot -PathType Container)) {
+        return @{ Ok = $true; Migrated = $false; ConfigUpdated = $false; Reason = 'NoLegacyDir' }
+    }
+    $markerPath = Join-Path $NewRoot '.migrated-from-litegateway'
+    $newSecrets = Join-Path $NewRoot 'secrets.dpapi'
+    if ((Test-Path -LiteralPath $newSecrets) -or (Test-Path -LiteralPath $markerPath)) {
+        return @{ Ok = $true; Migrated = $false; ConfigUpdated = $false; Reason = 'AlreadyMigrated' }
+    }
+    $pendingPath = Join-Path $OldRoot 'secrets.dpapi.pending'
+    if (Test-Path -LiteralPath $pendingPath) {
+        return @{ Ok = $false; Migrated = $false; ConfigUpdated = $false; Reason = 'PendingSecretTransaction'; Error = '检测到旧数据目录存在未完成的凭据事务（secrets.dpapi.pending），已中止自动迁移并保留原现场。' }
+    }
+    if (Test-Path -LiteralPath $RuntimeFilePath) {
+        try {
+            $rtDoc = ConvertFrom-JsonSafe ([IO.File]::ReadAllText($RuntimeFilePath, [Text.UTF8Encoding]::new($false)))
+            $rtPid = 0
+            if ($rtDoc) { $rtPid = [int](Get-ObjProp $rtDoc 'pid') }
+            $rtPort = if ($rtDoc) { [int](Get-ObjProp $rtDoc 'port') } else { 0 }
+            $rtTicks = if ($rtDoc) { [string](Get-ObjProp $rtDoc 'startTicks') } else { '' }
+            if ($rtPid -gt 0 -and (Get-Command Get-LiteGatewayOsProcessInfo -ErrorAction SilentlyContinue)) {
+                $info = Get-LiteGatewayOsProcessInfo $rtPid
+                if ($info -and [bool]$info.Exists -and ((-not $rtTicks) -or (Test-StrEq ([string]$info.StartTicks) $rtTicks))) {
+                    return @{ Ok = $false; Migrated = $false; ConfigUpdated = $false; Reason = 'LegacyGatewayRunning'; Error = '检测到旧 Claude Code 网关仍在运行，已中止数据目录自动迁移。请先退出旧网关后重试。' }
+                }
+            } elseif ($rtPort -gt 0 -and (Get-Command Get-LiteGatewayListeningPids -ErrorAction SilentlyContinue)) {
+                $pids = @(Get-LiteGatewayListeningPids $rtPort)
+                if ($pids.Count -gt 0) {
+                    return @{ Ok = $false; Migrated = $false; ConfigUpdated = $false; Reason = 'LegacyGatewayRunning'; Error = '检测到旧 Claude Code 网关端口仍在监听，已中止数据目录自动迁移。' }
+                }
+            }
+        } catch { }
+    }
+
+    $oldSecrets = Join-Path $OldRoot 'secrets.dpapi'
+    New-Item -ItemType Directory -Force -Path $NewRoot | Out-Null
+    $copiedFiles = 0
+    $secretsVerified = $false
+    if (Test-Path -LiteralPath $oldSecrets -PathType Leaf) {
+        $srcHash = Get-FileSha256 $oldSecrets
+        $tmpSecrets = $newSecrets + '.migrating.' + [Guid]::NewGuid().ToString('N')
+        Copy-Item -LiteralPath $oldSecrets -Destination $tmpSecrets -Force
+        $dstHash = Get-FileSha256 $tmpSecrets
+        if (-not (Test-StrEq $srcHash $dstHash)) {
+            Remove-Item -LiteralPath $tmpSecrets -Force -ErrorAction SilentlyContinue
+            return @{ Ok = $false; Migrated = $false; ConfigUpdated = $false; Reason = 'ChecksumMismatch'; Error = '复制凭据库时 SHA-256 校验失败，已中止迁移并保留原文件。' }
+        }
+        Set-LiteGatewayUserOnlyAclSafe $tmpSecrets
+        Move-Item -LiteralPath $tmpSecrets -Destination $newSecrets -Force
+        Set-LiteGatewayUserOnlyAclSafe $newSecrets
+        $secretsVerified = $true
+        $copiedFiles++
+    }
+
+    $oldBackups = Join-Path $OldRoot 'backups\claude-3p'
+    if (Test-Path -LiteralPath $oldBackups -PathType Container) {
+        $newBackups = Join-Path $NewRoot 'backups\claude-3p'
+        New-Item -ItemType Directory -Force -Path $newBackups | Out-Null
+        foreach ($item in @(Get-ChildItem -LiteralPath $oldBackups -File)) {
+            $dst = Join-Path $newBackups $item.Name
+            if (-not (Test-Path -LiteralPath $dst)) {
+                Copy-Item -LiteralPath $item.FullName -Destination $dst -Force
+                $copiedFiles++
+            }
+        }
+    }
+
+    $oldLog = Join-Path $OldRoot 'logs\thin-gateway.log'
+    if (Test-Path -LiteralPath $oldLog -PathType Leaf) {
+        $newLogDir = Join-Path $NewRoot 'logs'
+        New-Item -ItemType Directory -Force -Path $newLogDir | Out-Null
+        $legacyLogDst = Join-Path $newLogDir 'claude-gateway.legacy.log'
+        if (-not (Test-Path -LiteralPath $legacyLogDst)) {
+            Copy-Item -LiteralPath $oldLog -Destination $legacyLogDst -Force
+            $copiedFiles++
+        }
+    }
+
+    $oldPrefs = Join-Path $OldRoot 'ui-prefs.json'
+    $newPrefs = Join-Path $NewRoot 'ui-prefs.json'
+    if ((Test-Path -LiteralPath $oldPrefs -PathType Leaf) -and (-not (Test-Path -LiteralPath $newPrefs))) {
+        Copy-Item -LiteralPath $oldPrefs -Destination $newPrefs -Force
+        $copiedFiles++
+    }
+
+    $configUpdated = $false
+    if ($secretsVerified -and $ClaudeConfigPath -and (Test-Path -LiteralPath $ClaudeConfigPath -PathType Leaf)) {
+        $cfgText = [IO.File]::ReadAllText($ClaudeConfigPath, [Text.UTF8Encoding]::new($false))
+        $oldNorm = ($OldRoot -replace '\\', '/').TrimEnd('/') + '/secrets.dpapi'
+        $newNorm = ($NewRoot -replace '\\', '/').TrimEnd('/') + '/secrets.dpapi'
+        $newCfg = $cfgText
+        $pattern = '(?im)^(\s*file\s*:\s*[''"]?)(%LOCALAPPDATA%[/\\]LiteGateway[/\\]secrets\.dpapi|' + [regex]::Escape($OldRoot) + '[/\\]secrets\.dpapi|' + [regex]::Escape($oldNorm) + ')([''"]?\s*)$'
+        if ([regex]::IsMatch($cfgText, $pattern)) {
+            $replacementValue = if ($cfgText -match '(?i)%LOCALAPPDATA%[/\\]LiteGateway[/\\]secrets\.dpapi') { '%LOCALAPPDATA%/SwopWay/secrets.dpapi' } else { $newNorm }
+            $newCfg = [regex]::Replace($cfgText, $pattern, ('$1' + $replacementValue + '$3'))
+            if (-not (Test-StrEq $newCfg $cfgText)) {
+                Write-TextAtomicFile $ClaudeConfigPath $newCfg 'swopway-claude-config-migrate'
+                $configUpdated = $true
+            }
+        }
+    }
+
+    $marker = (@{ migratedAt = [DateTime]::UtcNow.ToString('o'); source = 'LiteGateway'; copiedFiles = $copiedFiles; configUpdated = $configUpdated } | ConvertTo-Json -Compress)
+    Write-TextAtomicFile $markerPath $marker 'swopway-migrate-marker'
+    return @{ Ok = $true; Migrated = $true; ConfigUpdated = $configUpdated; CopiedFiles = $copiedFiles; Reason = 'Migrated' }
+}
+
+function Invoke-SwopWayCodexMigration([string]$CodexRoot = '') {
+    if (-not $CodexRoot) { $CodexRoot = Get-LiteGatewayCodexRoot }
+    $oldDir = Join-Path $CodexRoot 'lite-gateway'
+    $newDir = Join-Path $CodexRoot 'swopway'
+    $oldSecure = Join-Path $oldDir 'secure.json'
+    $newSecure = Join-Path $newDir 'secure.json'
+    if ((Test-Path -LiteralPath $newSecure) -or (-not (Test-Path -LiteralPath $oldSecure))) {
+        return @{ Ok = $true; Migrated = $false; ConfigUpgraded = $false; Reason = 'NotNeeded' }
+    }
+
+    foreach ($pName in @('.tray-hot-pending.json', '.tray-direct-restart-pending.json', '.tray-pending.json')) {
+        if (Test-Path -LiteralPath (Join-Path $CodexRoot $pName)) {
+            return @{ Ok = $false; Migrated = $false; ConfigUpgraded = $false; Reason = 'PendingTransaction'; Error = "检测到 Codex 存在未完成事务（$pName），已中止自动迁移并保留原现场。" }
+        }
+    }
+
+    $oldRuntime = Join-Path $oldDir 'runtime.json'
+    if (Test-Path -LiteralPath $oldRuntime) {
+        try {
+            $rtDoc = ConvertFrom-JsonSafe ([IO.File]::ReadAllText($oldRuntime, [Text.UTF8Encoding]::new($false)))
+            $rtPid = if ($rtDoc) { [int](Get-ObjProp $rtDoc 'pid') } else { 0 }
+            $rtTicks = if ($rtDoc) { [string](Get-ObjProp $rtDoc 'startTicks') } else { '' }
+            if ($rtPid -gt 0 -and (Get-Command Get-LiteGatewayOsProcessInfo -ErrorAction SilentlyContinue)) {
+                $info = Get-LiteGatewayOsProcessInfo $rtPid
+                if ($info -and [bool]$info.Exists -and ((-not $rtTicks) -or (Test-StrEq ([string]$info.StartTicks) $rtTicks))) {
+                    return @{ Ok = $false; Migrated = $false; ConfigUpgraded = $false; Reason = 'LegacyGatewayRunning'; Error = '检测到旧 Codex 网关（lite-gateway）仍在运行，已中止目录自动迁移。' }
+                }
+            }
+        } catch { }
+    }
+
+    New-Item -ItemType Directory -Force -Path $newDir | Out-Null
+    $srcHash = Get-FileSha256 $oldSecure
+    $tmpSecure = $newSecure + '.migrating.' + [Guid]::NewGuid().ToString('N')
+    Copy-Item -LiteralPath $oldSecure -Destination $tmpSecure -Force
+    $dstHash = Get-FileSha256 $tmpSecure
+    if (-not (Test-StrEq $srcHash $dstHash)) {
+        Remove-Item -LiteralPath $tmpSecure -Force -ErrorAction SilentlyContinue
+        return @{ Ok = $false; Migrated = $false; ConfigUpgraded = $false; Reason = 'ChecksumMismatch'; Error = '复制 Codex 凭据库时 SHA-256 校验失败，已中止迁移并保留原文件。' }
+    }
+    Set-LiteGatewayUserOnlyAclSafe $tmpSecure
+    Move-Item -LiteralPath $tmpSecure -Destination $newSecure -Force
+    Set-LiteGatewayUserOnlyAclSafe $newSecure
+
+    $oldActive = Join-Path $oldDir 'active.json'
+    if (Test-Path -LiteralPath $oldActive -PathType Leaf) {
+        Copy-Item -LiteralPath $oldActive -Destination (Join-Path $newDir 'active.json') -Force
+    }
+    foreach ($rtFile in @(Get-ChildItem -LiteralPath $oldDir -Filter 'routes*.json' -File -ErrorAction SilentlyContinue)) {
+        Copy-Item -LiteralPath $rtFile.FullName -Destination (Join-Path $newDir $rtFile.Name) -Force
+    }
+    $oldRoutesDir = Join-Path $oldDir 'routes'
+    if (Test-Path -LiteralPath $oldRoutesDir -PathType Container) {
+        $newRoutesDir = Join-Path $newDir 'routes'
+        New-Item -ItemType Directory -Force -Path $newRoutesDir | Out-Null
+        Copy-Item -Path (Join-Path $oldRoutesDir '*') -Destination $newRoutesDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $oldCatalog = Join-Path $CodexRoot 'lite-gateway-models.json'
+    $newCatalog = Join-Path $CodexRoot 'swopway-models.json'
+    if ((Test-Path -LiteralPath $oldCatalog -PathType Leaf) -and (-not (Test-Path -LiteralPath $newCatalog))) {
+        Copy-Item -LiteralPath $oldCatalog -Destination $newCatalog -Force
+    }
+    $oldManaged = Join-Path $CodexRoot '.tray-lite-gateway.json'
+    $newManaged = Join-Path $CodexRoot '.tray-swopway.json'
+    if ((Test-Path -LiteralPath $oldManaged -PathType Leaf) -and (-not (Test-Path -LiteralPath $newManaged))) {
+        $mText = [IO.File]::ReadAllText($oldManaged, [Text.UTF8Encoding]::new($false))
+        $mText = $mText -replace 'lite-gateway-models\.json', 'swopway-models.json'
+        Write-TextAtomicFile $newManaged $mText 'swopway-managed-migrate'
+    }
+
+    $configUpgraded = $false
+    $cfgPath = Join-Path $CodexRoot 'config.toml'
+    if (Test-Path -LiteralPath $cfgPath -PathType Leaf) {
+        $cfgText = [IO.File]::ReadAllText($cfgPath, [Text.UTF8Encoding]::new($false))
+        $prov = Get-TopLevelValue $cfgText 'model_provider'
+        $hasLegacySec = (@(Get-ConfigSections $cfgText | Where-Object { $_.Name -eq 'model_providers.lite_gateway' }).Count -gt 0)
+        if ($prov -eq 'lite_gateway' -or $hasLegacySec) {
+            $snap = $null
+            try { $snap = Get-ClientProcessSnapshot } catch { $snap = $null }
+            if ($null -eq $snap -or -not [bool]$snap.Valid) {
+                return @{ Ok = $true; Migrated = $true; ConfigUpgraded = $false; Reason = 'ClientUnverified' }
+            }
+            if ([bool]$snap.Running) {
+                return @{ Ok = $true; Migrated = $true; ConfigUpgraded = $false; Reason = 'ClientRunningDeferred' }
+            }
+            $savedRoot = $script:codexRoot
+            try {
+                $script:codexRoot = $CodexRoot
+                $store = Read-LiteGatewaySecureStore
+                $managed = Get-LiteGatewayManagedState
+                $localToken = [string]$store.LocalToken
+                if ($localToken) {
+                    $newCfg = if ($prov -eq 'lite_gateway') {
+                        $modelVal = Get-TopLevelValue $cfgText 'model'
+                        if (-not $modelVal) { $modelVal = 'gpt-5' }
+                        Apply-LiteGatewayApiConfig $cfgText $modelVal $localToken $managed
+                    } else {
+                        Set-LiteGatewayProviderSectionText $cfgText $localToken $managed
+                    }
+                    Write-TextAtomicFile $cfgPath $newCfg 'swopway-codex-config-migrate'
+                    $readback = [IO.File]::ReadAllText($cfgPath, [Text.UTF8Encoding]::new($false))
+                    $hasNewSec = (@(Get-ConfigSections $readback | Where-Object { $_.Name -eq 'model_providers.swopway' }).Count -eq 1)
+                    if ($hasNewSec -and ($prov -ne 'lite_gateway' -or (Get-TopLevelValue $readback 'model_provider') -eq 'swopway')) {
+                        Write-TextAtomicFile $newManaged (ConvertTo-LiteGatewayManagedStateText $managed) 'swopway-managed-save'
+                        $configUpgraded = $true
+                    }
+                }
+            } catch {
+                return @{ Ok = $true; Migrated = $true; ConfigUpgraded = $false; Reason = 'ConfigUpgradeSkipped'; Error = [string]$_.Exception.Message }
+            } finally {
+                $script:codexRoot = $savedRoot
+            }
+        }
+    }
+
+    return @{ Ok = $true; Migrated = $true; ConfigUpgraded = $configUpgraded; Reason = 'Migrated' }
 }

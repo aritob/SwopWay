@@ -15,7 +15,8 @@ public static class Launcher
         try
         {
             EventWaitHandle existing;
-            if (EventWaitHandle.TryOpenExisting("Local\\LiteGatewayForAIAgent.ShowSettings", out existing))
+            if (EventWaitHandle.TryOpenExisting("Local\\SwopWay.ShowSettings", out existing) ||
+                EventWaitHandle.TryOpenExisting("Local\\LiteGatewayForAIAgent.ShowSettings", out existing))
             {
                 using (existing) { existing.Set(); }
                 return 0;
@@ -55,8 +56,8 @@ public static class Launcher
         {
             if (ex.GetType().Name == "ExitException" || ex is PipelineStoppedException) return 0;
             Log("Fatal: " + ex.ToString());
-            try { MessageBox.Show("Lite Gateway failed to start. See host.log for details.",
-                "Lite Gateway for AI Agent", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            try { MessageBox.Show("SwopWay failed to start. See host.log for details.",
+                "SwopWay", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             catch { }
             return 1;
         }
@@ -66,7 +67,7 @@ public static class Launcher
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiteGateway");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SwopWay");
             Directory.CreateDirectory(dir);
             File.AppendAllText(Path.Combine(dir, "host.log"), DateTime.Now.ToString("s") + " " + message + Environment.NewLine, Encoding.UTF8);
         }

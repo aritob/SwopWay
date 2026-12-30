@@ -19,7 +19,7 @@ $job = $null
 $ownedExe = $null
 $realExe = $null
 $realConfig = $null
-$ownedRuntime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+$ownedRuntime = Join-Path $env:LOCALAPPDATA 'SwopWay\claude-runtime.json'
 try {
     $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
     $listener.Start()
@@ -89,7 +89,7 @@ models:
     $fixtureRoot = Join-Path $TestRoot 'owned'
     $fixtureDir = Join-Path $fixtureRoot 'runtime\gateway'
     New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
-    $ownedExe = Join-Path $fixtureDir 'lite-gateway.exe'
+    $ownedExe = Join-Path $fixtureDir 'swopway-gateway.exe'
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     & $csc /nologo /warnaserror /target:exe /platform:x64 /reference:System.Web.Extensions.dll "/out:$ownedExe" (Join-Path $PSScriptRoot 'Fake-ClaudeServer.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Fixture process compilation failed.' }
@@ -130,7 +130,7 @@ models:
     # controller with a dedicated DPAPI store and a non-production port.
     $realConfig = Join-Path $TestRoot 'real-claude.yaml'
     $realStore = Join-Path $TestRoot 'real-secrets.dpapi'
-    $realExe = Join-Path $root 'runtime\gateway\lite-gateway.exe'
+    $realExe = Join-Path $root 'runtime\gateway\swopway-gateway.exe'
     $probe = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
     $probe.Start(); $realPort = [int]$probe.LocalEndpoint.Port; $probe.Stop()
     if ($realPort -in @(4100, 4200)) { throw 'Fixture selected a production port.' }

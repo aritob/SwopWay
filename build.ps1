@@ -7,11 +7,11 @@ $runtime = Join-Path $root 'runtime'
 New-Item -ItemType Directory -Force -Path $build, $runtime | Out-Null
 
 # Do not replace a running executable or its loaded runtime.
-foreach ($file in @('LiteGateway.exe', 'runtime\ui\LiteGateway.NativeUi.exe', 'runtime\ui\LiteGateway.NativeUi.dll', 'runtime\gateway\lite-gateway.exe', 'runtime\gateway\_internal\python312.dll')) {
+foreach ($file in @('SwopWay.exe', 'LiteGateway.exe', 'runtime\ui\SwopWay.NativeUi.exe', 'runtime\ui\SwopWay.NativeUi.dll', 'runtime\gateway\swopway-gateway.exe', 'runtime\gateway\_internal\python312.dll')) {
     $path = Join-Path $root $file
     if (Test-Path -LiteralPath $path) {
         try { $handle = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $handle.Dispose() }
-        catch { throw "文件被占用或无法写入：$path。请先退出统一托盘及其网关。" }
+        catch { throw "文件被占用或无法写入：$path。请先退出 SwopWay 托盘及其网关。" }
     }
 }
 
@@ -39,24 +39,24 @@ $stamp = [Guid]::NewGuid().ToString('N')
 $uiStage = Join-Path $build ('ui-stage-' + $stamp)
 $gatewayDist = Join-Path $build ('gateway-stage-' + $stamp)
 $gatewayWork = Join-Path $build ('gateway-work-' + $stamp)
-$hostStage = Join-Path $build ('LiteGateway-' + $stamp + '.exe')
+$hostStage = Join-Path $build ('SwopWay-' + $stamp + '.exe')
 
 Push-Location (Join-Path $root 'src\native-ui')
 try {
     if (-not $NoRestore) {
-        & dotnet restore .\LiteGateway.NativeUi.csproj -p:NuGetAudit=false --ignore-failed-sources
+        & dotnet restore .\SwopWay.NativeUi.csproj -p:NuGetAudit=false --ignore-failed-sources
         if ($LASTEXITCODE -ne 0) { throw 'WinUI 依赖还原失败。' }
     }
-    & dotnet publish .\LiteGateway.NativeUi.csproj -c Release --no-restore -p:NuGetAudit=false `
+    & dotnet publish .\SwopWay.NativeUi.csproj -c Release --no-restore -p:NuGetAudit=false `
         "-p:Version=$appVersion" "-p:AssemblyVersion=$numericVersion" "-p:FileVersion=$numericVersion" `
         "-p:InformationalVersion=$appVersion" -p:IncludeSourceRevisionInInformationalVersion=false -o $uiStage
     if ($LASTEXITCODE -ne 0) { throw 'WinUI 发布失败。' }
 } finally { Pop-Location }
-foreach ($name in @('LiteGateway.NativeUi.exe','App.xbf','MainWindow.xbf','HomeView.xbf','ClaudeSettingsView.xbf','CodexSettingsView.xbf','ModelEditorDialog.xbf','ProviderEditorDialog.xbf','MasterKeyDialog.xbf','LiteGateway.NativeUi.pri','Assets\app.ico','Assets\claude-icon.png','Assets\codex-icon.png')) {
+foreach ($name in @('SwopWay.NativeUi.exe','App.xbf','MainWindow.xbf','HomeView.xbf','ClaudeSettingsView.xbf','CodexSettingsView.xbf','ModelEditorDialog.xbf','ProviderEditorDialog.xbf','MasterKeyDialog.xbf','SwopWay.NativeUi.pri','Assets\app.ico','Assets\claude-icon.png','Assets\codex-icon.png')) {
     if (-not (Test-Path -LiteralPath (Join-Path $uiStage $name))) { throw "WinUI 资源缺失：$name" }
 }
 
-$pyi = @('-m','PyInstaller','--noconfirm','--clean','--onedir','--name','lite-gateway','--paths',(Join-Path $root 'src'),
+$pyi = @('-m','PyInstaller','--noconfirm','--clean','--onedir','--name','swopway-gateway','--paths',(Join-Path $root 'src'),
     '--hidden-import','uvicorn.logging','--hidden-import','uvicorn.loops.auto','--hidden-import','uvicorn.protocols.http.auto',
     '--hidden-import','uvicorn.protocols.websockets.auto','--hidden-import','uvicorn.lifespan.on',
     '--exclude-module','IPython','--exclude-module','matplotlib','--exclude-module','numpy','--exclude-module','scipy',
@@ -67,8 +67,8 @@ $pyi = @('-m','PyInstaller','--noconfirm','--clean','--onedir','--name','lite-ga
     '--exclude-module','wmi','--distpath',$gatewayDist,'--workpath',$gatewayWork,'--specpath',$build,(Join-Path $root 'tools\gateway_entry.py'))
 & $Python @pyPrefix @pyi
 if ($LASTEXITCODE -ne 0) { throw 'Python 网关打包失败。' }
-$gwStage = Join-Path $gatewayDist 'lite-gateway'
-$gwExe = Join-Path $gwStage 'lite-gateway.exe'
+$gwStage = Join-Path $gatewayDist 'swopway-gateway'
+$gwExe = Join-Path $gwStage 'swopway-gateway.exe'
 & $gwExe --help | Out-Null
 if ($LASTEXITCODE -ne 0) { throw '网关 --help 校验失败。' }
 foreach ($command in @('claude','claude-bridge','claude-secrets','codex')) {
@@ -84,8 +84,8 @@ if (-not (Test-Path -LiteralPath $csc) -or -not $sma) { throw '找不到 .NET Fr
 $asmInfoPath = Join-Path $build ('AssemblyInfo-' + $stamp + '.g.cs')
 $asmInfoCode = @"
 using System.Reflection;
-[assembly: AssemblyTitle("Lite Gateway for AI Agent")]
-[assembly: AssemblyProduct("Lite Gateway for AI Agent")]
+[assembly: AssemblyTitle("SwopWay")]
+[assembly: AssemblyProduct("SwopWay")]
 [assembly: AssemblyVersion("$numericVersion")]
 [assembly: AssemblyFileVersion("$numericVersion")]
 [assembly: AssemblyInformationalVersion("$appVersion")]
@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Force -Path $backup | Out-Null
 $items = @(
     @{ Stage = $uiStage; Target = (Join-Path $runtime 'ui'); Old = (Join-Path $backup 'ui') },
     @{ Stage = $gwStage; Target = (Join-Path $runtime 'gateway'); Old = (Join-Path $backup 'gateway') },
-    @{ Stage = $hostStage; Target = (Join-Path $root 'LiteGateway.exe'); Old = (Join-Path $backup 'LiteGateway.exe') }
+    @{ Stage = $hostStage; Target = (Join-Path $root 'SwopWay.exe'); Old = (Join-Path $backup 'SwopWay.exe') }
 )
 $changed = New-Object System.Collections.ArrayList
 try {
@@ -115,6 +115,10 @@ try {
         [void]$changed.Add($item)
         Move-Item -LiteralPath $item.Stage -Destination $item.Target
     }
+    $legacyExe = Join-Path $root 'LiteGateway.exe'
+    if (Test-Path -LiteralPath $legacyExe) {
+        Move-Item -LiteralPath $legacyExe -Destination (Join-Path $backup 'LiteGateway.exe')
+    }
 } catch {
     for ($i = $changed.Count - 1; $i -ge 0; $i--) {
         $item = $changed[$i]
@@ -123,7 +127,7 @@ try {
     }
     throw
 }
-foreach ($path in @((Join-Path $root 'LiteGateway.exe'), (Join-Path $runtime 'ui\LiteGateway.NativeUi.exe'), (Join-Path $runtime 'gateway\lite-gateway.exe'))) {
+foreach ($path in @((Join-Path $root 'SwopWay.exe'), (Join-Path $runtime 'ui\SwopWay.NativeUi.exe'), (Join-Path $runtime 'gateway\swopway-gateway.exe'))) {
     $f = Get-Item -LiteralPath $path
     Write-Host ("{0}  {1} bytes  SHA256 {2}" -f $f.FullName, $f.Length, (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash)
 }

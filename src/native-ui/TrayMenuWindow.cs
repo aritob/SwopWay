@@ -10,7 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Graphics;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 /// <summary>
 /// A resident, invisible owner window for the native tray menu. The window is
@@ -455,7 +455,7 @@ public sealed class TrayMenuWindow : Window
         codexMenu.PointerEntered += (_, _) => onPromote();
         bool codexPending = !string.IsNullOrEmpty(message.PendingProvider) ||
             (!string.IsNullOrEmpty(message.PendingReason) && message.PendingReason.Contains("待"));
-        bool codexIsApi = message.CurrentProvider == "lite_gateway";
+        bool codexIsApi = message.CurrentProvider is "swopway" or "lite_gateway";
         bool codexResidual = !codexPending && message.CurrentProvider == "openai" && message.GatewayOnline;
         string codexState = codexPending ? "状态待确认"
             : codexIsApi && message.GatewayOnline ? "网关运行中"
@@ -552,7 +552,7 @@ public sealed class TrayMenuWindow : Window
         {
             ClaudeSummary = "网关运行中", ClaudeRunning = true, ClaudeCanControl = true,
             ClaudeMode = "api", ClaudeModes = modes,
-            CurrentProvider = "lite_gateway", GatewayOnline = true, Modes = modes
+            CurrentProvider = "swopway", GatewayOnline = true, Modes = modes
         };
         BuildMenuCore(apiOnline, 1, (_, _) => { }, () => { }, out var claudeOn, out var codexOn, out var modeOn, out var claudeModeOn);
         ClaudeSettingsView.Require(claudeOn.Items.Count == 4 &&
@@ -578,7 +578,7 @@ public sealed class TrayMenuWindow : Window
         {
             ClaudeSummary = "网关已停止", ClaudeRunning = false, ClaudeCanControl = true,
             ClaudeMode = "api", ClaudeModes = modes,
-            CurrentProvider = "lite_gateway", GatewayOnline = false, Modes = modes
+            CurrentProvider = "swopway", GatewayOnline = false, Modes = modes
         };
         BuildMenuCore(apiStopped, 2, (_, _) => { }, () => { }, out var claudeOff, out var codexOff, out var modeOff, out var claudeModeOff);
         ClaudeSettingsView.Require(claudeOff.Items.Count == 4 && claudeModeOff is not null &&

@@ -19,7 +19,7 @@ function Test-LiteGatewayReleaseUrl([string]$Url) {
         $u = [Uri]$Url
         if ($u.Scheme -cne 'https' -or $u.Host -ine 'github.com' -or $u.Port -ne 443 -or $u.UserInfo -or $u.Query -or $u.Fragment) { return $false }
         if ($Url.Contains('\') -or $u.AbsolutePath.Contains('%')) { return $false }
-        $path = '/aritob/lite-gateway-for-ai-agent/releases'
+        $path = '/aritob/SwopWay/releases'
         return ($u.AbsolutePath -ceq $path -or $u.AbsolutePath.StartsWith($path + '/', [StringComparison]::Ordinal))
     } catch { return $false }
 }
@@ -52,10 +52,10 @@ function Invoke-LiteGatewayUpdateCheck {
     $response = $null
     try {
         $current = ([IO.File]::ReadAllText((Join-Path $lgInstallRoot 'VERSION'), [Text.Encoding]::UTF8)).Trim()
-        $url = if ($script:test -and $script:updateCheckApiUrl) { [string]$script:updateCheckApiUrl } else { 'https://api.github.com/repos/aritob/lite-gateway-for-ai-agent/releases/latest' }
+        $url = if ($script:test -and $script:updateCheckApiUrl) { [string]$script:updateCheckApiUrl } else { 'https://api.github.com/repos/aritob/SwopWay/releases/latest' }
         $request = [Net.HttpWebRequest]::Create($url)
         if ($script:test -and $script:updateCheckApiUrl) { $request.Proxy = $null }
-        $request.UserAgent = 'LiteGateway/' + $current; $request.Accept = 'application/vnd.github+json'
+        $request.UserAgent = 'SwopWay/' + $current; $request.Accept = 'application/vnd.github+json'
         $request.Timeout = 10000; $request.ReadWriteTimeout = 10000; $request.AllowAutoRedirect = $false
         $response = $request.GetResponse()
         $reader = New-Object IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
@@ -63,7 +63,7 @@ function Invoke-LiteGatewayUpdateCheck {
         $latest = [string]$doc.tag_name
         $newer = (Compare-LiteGatewayVersion $current $latest) -lt 0
         $release = [string]$doc.html_url
-        if (-not (Test-LiteGatewayReleaseUrl $release)) { $release = 'https://github.com/aritob/lite-gateway-for-ai-agent/releases' }
+        if (-not (Test-LiteGatewayReleaseUrl $release)) { $release = 'https://github.com/aritob/SwopWay/releases' }
         $notes = Protect-DiagnosticText ([string]$doc.body)
         if ($notes.Length -gt 600) { $notes = $notes.Substring(0, 600) }
         return @{ Ok = $true; HasUpdate = $newer; CurrentVersion = $current; LatestVersion = $latest; ReleaseUrl = $release; Notes = $notes;
@@ -109,7 +109,7 @@ function Get-LiteGatewayDiagnostics {
         if ($pendingStatus -eq 'valid' -or $pendingStatus -eq 'corrupt' -or $script:writeBlocked) { [void]$suggestions.Add('Codex 配置状态待确认，请先检查待处理操作。') }
         if ($suggestions.Count -eq 0) { [void]$suggestions.Add('未发现需要处理的问题。') }
         $report = @(
-            '# Lite Gateway 故障诊断', ('版本: ' + $version), ('Windows: ' + [Environment]::OSVersion.VersionString),
+            '# SwopWay 故障诊断', ('版本: ' + $version), ('Windows: ' + [Environment]::OSVersion.VersionString),
             ('PowerShell: ' + $PSVersionTable.PSVersion), '安装目录: <INSTALL_ROOT>', '',
             '## Claude Code', ('桌面模式: ' + [string]$claude.Mode), ('桌面同步: ' + $sync),
             ('端口: ' + [int]$identity.Port), ('身份: ' + [string]$identity.State),

@@ -14,7 +14,7 @@ function Get-ClaudeGatewayPort {
     if ($cached -and [string]$cached.Path -ieq $configPath -and [string]$cached.Fingerprint -ceq $fingerprint) {
         return [int]$cached.Port
     }
-    $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
+    $exe = Join-Path $lgGatewayDir 'swopway-gateway.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Claude gateway executable is unavailable.' }
     $value = & $exe claude --config $lgClaudeConfigPath --print-port 2>$null
     $port = 0
@@ -65,7 +65,7 @@ function Get-ClaudeGatewayIdentity {
     $result = @{ State = 'UnknownOrOccupied'; Pid = 0; StartTicks = ''; Reason = '无法核验 Claude Code 网关身份'; Port = 0; Process = $null }
     try {
         $port = Get-ClaudeGatewayPort
-        $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+        $runtime = Join-Path $env:LOCALAPPDATA 'SwopWay\claude-runtime.json'
         $doc = $null
         if (Test-Path -LiteralPath $runtime) {
             try { $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
@@ -92,7 +92,7 @@ function Get-ClaudeGatewayIdentity {
         if ([IO.Path]::GetFullPath([string]$doc.configPath) -ine [IO.Path]::GetFullPath($lgClaudeConfigPath)) { return $result }
         if ([IO.Path]::GetFullPath([string]$doc.installRoot).TrimEnd('\') -ine [IO.Path]::GetFullPath($lgInstallRoot).TrimEnd('\')) { return $result }
         $info = Get-LiteGatewayOsProcessInfo ([int]$doc.pid)
-        $expectedExe = [IO.Path]::GetFullPath((Join-Path $lgGatewayDir 'lite-gateway.exe'))
+        $expectedExe = [IO.Path]::GetFullPath((Join-Path $lgGatewayDir 'swopway-gateway.exe'))
         if (-not $info.Exists -or [string]$info.StartTicks -ne [string]$doc.startTicks -or
             [string]$info.ExePath -ine $expectedExe -or -not $info.UserSid -or
             [string]$info.UserSid -ne [string](Get-LiteGatewayCurrentUserSid)) { return $result }
@@ -111,7 +111,7 @@ function Get-ClaudeGatewayIdentity {
 function Get-ClaudeGatewayControlToken($identity) {
     if (-not $identity -or $identity.State -ne 'Owned') { return $null }
     try {
-        $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+        $runtime = Join-Path $env:LOCALAPPDATA 'SwopWay\claude-runtime.json'
         $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json
         if ([int]$doc.pid -ne [int]$identity.Pid -or [string]$doc.startTicks -cne [string]$identity.StartTicks -or
             [int]$doc.port -ne [int]$identity.Port -or -not [string]$doc.controlTokenDpapi) { return $null }
@@ -167,7 +167,7 @@ function Invoke-ClaudeGatewayReload([int]$TimeoutMs = 5000) {
 }
 
 function Remove-ClaudeGatewayRuntimeIfOwned($identity) {
-    $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
+    $runtime = Join-Path $env:LOCALAPPDATA 'SwopWay\claude-runtime.json'
     if (-not (Test-Path -LiteralPath $runtime)) { return }
     $doc = [IO.File]::ReadAllText($runtime, [Text.Encoding]::UTF8) | ConvertFrom-Json
     if ([int]$doc.pid -eq [int]$identity.Pid -and [string]$doc.startTicks -ceq [string]$identity.StartTicks -and
@@ -182,8 +182,8 @@ function Start-ClaudeGateway {
     }
     if ($identity.State -ne 'Stopped') { return @{ Ok = $false; Error = '端口被未知进程占用或身份无法核验。' } }
     if (-not (Test-Path -LiteralPath $lgClaudeConfigPath)) { return @{ Ok = $false; Error = 'Claude Code 配置尚未导入。' } }
-    $runtime = Join-Path $env:LOCALAPPDATA 'LiteGateway\claude-runtime.json'
-    $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
+    $runtime = Join-Path $env:LOCALAPPDATA 'SwopWay\claude-runtime.json'
+    $exe = Join-Path $lgGatewayDir 'swopway-gateway.exe'
     try {
         $args = @('claude', '--config', ('"' + $lgClaudeConfigPath + '"'), '--runtime-file', ('"' + $runtime + '"'))
         $p = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory $lgInstallRoot -WindowStyle Hidden -PassThru
@@ -570,7 +570,7 @@ function Get-UnifiedMenuSnapshot {
 }
 
 function Invoke-ClaudeBridge([string]$RequestJson, [bool]$IsMutation = $false) {
-    $exe = Join-Path $lgGatewayDir 'lite-gateway.exe'
+    $exe = Join-Path $lgGatewayDir 'swopway-gateway.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not $lgClaudeConfigPath) {
         return @{ Ok = $false; RawJson = ''; BridgeOk = $false; Error = '界面适配层或配置文件不可用。' }
     }

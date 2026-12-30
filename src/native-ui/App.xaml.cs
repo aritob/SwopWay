@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public partial class App : Application
 {
@@ -89,7 +89,7 @@ public partial class App : Application
                 : Environment.GetCommandLineArgs().Contains("--preview-tab=claude") ? "claude" : "home";
             settings.LoadSession(new UiMessage
             {
-                SessionId = "preview", CurrentProvider = "lite_gateway",
+                SessionId = "preview", CurrentProvider = "swopway",
                 InitialTab = initialTab,
                 GatewayOnline = true,
                 ClaudeStatus = "healthy", ClaudeSummary = "网关运行中",
@@ -281,7 +281,7 @@ public partial class App : Application
             return new UiMessage
             {
                 Ok = true,
-                CurrentProvider = "lite_gateway",
+                CurrentProvider = "swopway",
                 GatewayOnline = true,
                 GatewayStatusReason = ""
             };
@@ -313,7 +313,7 @@ public partial class App : Application
             return new UiMessage
             {
                 Ok = true,
-                CurrentProvider = "lite_gateway",
+                CurrentProvider = "swopway",
                 GatewayOnline = true,
                 GatewayStatusReason = "",
                 Message = action == "restart" ? "Codex 网关已重启。" : "Codex 网关已启动。"
@@ -446,7 +446,7 @@ public partial class App : Application
             return new UiMessage
             {
                 Ok = true,
-                CurrentProvider = modeId == "api" ? "lite_gateway" : "openai",
+                CurrentProvider = modeId == "api" ? "swopway" : "openai",
                 GatewayOnline = modeId == "api",
                 Message = modeId == "api" ? "已切换为 API接入（预览）。" : "已切换为 ChatGPT账号登录（预览）。"
             };

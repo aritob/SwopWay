@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $directory = Join-Path $root 'config'
 $target = Join-Path $directory 'config.thin.yaml'
-$exe = Join-Path $root 'runtime\gateway\lite-gateway.exe'
-$store = Join-Path $env:LOCALAPPDATA 'LiteGateway\secrets.dpapi'
+$exe = Join-Path $root 'runtime\gateway\swopway-gateway.exe'
+$store = Join-Path $env:LOCALAPPDATA 'SwopWay\secrets.dpapi'
 $pending = $store + '.pending'
 if (-not (Test-Path -LiteralPath $Source)) { throw '找不到旧版 Claude 配置。' }
 if (Test-Path -LiteralPath $target) { throw '目标配置已存在，未覆盖。' }

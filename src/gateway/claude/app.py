@@ -124,7 +124,7 @@ def _upstream_headers(request: Request, config: GatewayConfig, api_key: str) -> 
         "accept-encoding": "identity",
         "anthropic-version": anthropic_version,
         "content-type": "application/json",
-        "user-agent": "lite-gateway-thin/0.1",
+        "user-agent": "swopway-claude/3.0",
         "x-api-key": api_key,
     }
     for header in ("anthropic-beta", "anthropic-dangerous-direct-browser-access"):
@@ -193,7 +193,7 @@ def create_app(
             await app.state.client.aclose()
 
     app = FastAPI(
-        title="Lite Gateway Thin",
+        title="SwopWay Claude Gateway",
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None,

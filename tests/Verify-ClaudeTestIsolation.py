@@ -25,10 +25,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="claude-isolation-", dir=ROOT / "build") as temp:
         root = Path(temp)
         local = root / "local"
-        gateway = local / "LiteGateway"
+        gateway = local / "SwopWay"
         (gateway / "logs").mkdir(parents=True)
         (gateway / "claude-runtime.json").write_text('{"fixture":"do-not-touch"}', encoding="utf-8")
-        (gateway / "logs" / "thin-gateway.log").write_text("fixture-log-do-not-touch\n", encoding="utf-8")
+        (gateway / "logs" / "claude-gateway.log").write_text("fixture-log-do-not-touch\n", encoding="utf-8")
         (gateway / "logs" / "unrelated.log").write_text("fixture-other\n", encoding="utf-8")
         before = inventory(gateway)
         env = {**os.environ, "LOCALAPPDATA": str(local), "PYTHONPATH": str(ROOT / "src"),

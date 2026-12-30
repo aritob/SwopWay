@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed partial class HomeView : UserControl
 {
@@ -165,7 +165,7 @@ public sealed partial class HomeView : UserControl
             ToolTipService.SetToolTip(CodexManageButton, "存在待确认配置切换，暂不支持操作网关");
             return;
         }
-        if (codexCurrentProvider == "lite_gateway")
+        if (codexCurrentProvider is "swopway" or "lite_gateway")
         {
             if (codexGatewayOnline)
             {
@@ -484,7 +484,7 @@ public sealed partial class HomeView : UserControl
             OpenClaudeDirButton is not null && OpenCodexDirButton is not null &&
             Equals(OpenClaudeDirButton.Content, "Claude Code 目录"),
             "home general setting cards including shortcuts loaded");
-        ApplyCodexState(new UiMessage { CurrentProvider = "lite_gateway", GatewayOnline = true });
+        ApplyCodexState(new UiMessage { CurrentProvider = "swopway", GatewayOnline = true });
         ClaudeSettingsView.Require((CodexStatusText?.Text ?? "") == "网关运行中" &&
             (CodexStatusHint?.Text ?? "") == "API接入" &&
             !(CodexStatusHint?.Text ?? "").Contains("模式") &&
@@ -492,17 +492,17 @@ public sealed partial class HomeView : UserControl
             (CodexManageButton?.IsEnabled == true) &&
             Equals(CodexManageButton?.Content, "重启网关"),
             "home shows Codex API online state");
-        ApplyCodexState(new UiMessage { CurrentProvider = "lite_gateway", GatewayOnline = false, GatewayStatusReason = "" });
+        ApplyCodexState(new UiMessage { CurrentProvider = "swopway", GatewayOnline = false, GatewayStatusReason = "" });
         ClaudeSettingsView.Require((CodexStatusText?.Text ?? "") == "网关已停止" &&
             (CodexStatusHint?.Text ?? "") == "API接入" &&
             (CodexManageButton?.IsEnabled == true) &&
             Equals(CodexManageButton?.Content, "启动网关"),
             "home shows Codex API stopped state with API hint");
-        ApplyCodexState(new UiMessage { CurrentProvider = "lite_gateway", GatewayOnline = false, GatewayStatusReason = "网关已停止" });
+        ApplyCodexState(new UiMessage { CurrentProvider = "swopway", GatewayOnline = false, GatewayStatusReason = "网关已停止" });
         ClaudeSettingsView.Require((CodexStatusText?.Text ?? "") == "网关已停止" &&
             (CodexStatusHint?.Text ?? "") == "API接入",
             "home deduplicates Codex stopped reason into API hint");
-        ApplyCodexState(new UiMessage { CurrentProvider = "lite_gateway", GatewayOnline = false, GatewayStatusReason = "网关路由待恢复" });
+        ApplyCodexState(new UiMessage { CurrentProvider = "swopway", GatewayOnline = false, GatewayStatusReason = "网关路由待恢复" });
         ClaudeSettingsView.Require((CodexStatusText?.Text ?? "") == "网关已停止" &&
             (CodexStatusHint?.Text ?? "") == "网关路由待恢复",
             "home preserves specific Codex route recovery reason");
@@ -514,7 +514,7 @@ public sealed partial class HomeView : UserControl
         ApplyCodexState(new UiMessage { CurrentProvider = "openai", GatewayOnline = true });
         ClaudeSettingsView.Require(CodexWarningIcon?.Visibility == Visibility.Visible && CodexStatusText?.Text == "账号登录，网关仍在运行" &&
             CodexManageButton?.IsEnabled == true && Equals(CodexManageButton?.Content, "停止网关"), "home exposes Codex residual stop");
-        ApplyCodexState(new UiMessage { PendingProvider = "lite_gateway", PendingReason = "待确认" });
+        ApplyCodexState(new UiMessage { PendingProvider = "swopway", PendingReason = "待确认" });
         ClaudeSettingsView.Require((CodexStatusText?.Text ?? "") == "状态待确认" &&
             (CodexManageButton?.IsEnabled == false),
             "home disables Codex manage when pending");

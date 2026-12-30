@@ -178,7 +178,7 @@ def build_local_gateway_entry(config: GatewayConfig, master_key: str) -> dict[st
 
 
 def default_desktop_backup_dir() -> Path:
-    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "backups" / "claude-3p"
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SwopWay" / "backups" / "claude-3p"
 
 
 def _compute_sync_fingerprint(entry_id: str, meta_bytes: bytes | None, entry_bytes: bytes,
@@ -369,7 +369,7 @@ def switch_desktop_mode(config_path: Path, target_mode: str, *, library_dir: Pat
     if entry_id is None:
         entry_id = str(uuid.uuid4())
         write_json_atomic(library / (entry_id + ".json"), build_local_gateway_entry(store.config, master), indent=2)
-        meta["entries"].append({"id": entry_id, "name": "Lite Gateway"})
+        meta["entries"].append({"id": entry_id, "name": "SwopWay"})
         created = True
     meta["appliedId"] = entry_id
     _verify_meta_unchanged(meta_path, original_meta)

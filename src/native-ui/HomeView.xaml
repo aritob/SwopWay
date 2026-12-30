@@ -1,5 +1,5 @@
 <UserControl
-    x:Class="ModelProviderSwitch.NativeUi.HomeView"
+    x:Class="SwopWay.NativeUi.HomeView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 >
@@ -172,7 +172,7 @@
                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="开机自启动" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock
-                            Text="登录 Windows 时自动启动 Lite Gateway for AI Agent 并驻留托盘。"
+                            Text="登录 Windows 时自动启动 SwopWay 并驻留托盘。"
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap" />
@@ -398,7 +398,7 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE946;" FontSize="22" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="Lite Gateway for AI Agent" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="SwopWay" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock
                             Text="统一管理 Claude Code 与 Codex 本地网关。"
                             Style="{StaticResource CaptionTextBlockStyle}"

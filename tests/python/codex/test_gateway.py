@@ -1,4 +1,4 @@
-"""Unit and integration tests for the Lite Gateway core.
+"""Unit and integration tests for the SwopWay Codex gateway core.
 
 Run from the repository root with the Python 3.12 interpreter:
     python -m unittest discover -s tests/gateway -p "test_*.py" -v

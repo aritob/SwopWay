@@ -73,7 +73,7 @@ class MemorySecretStore:
 
 def protect_bytes(data: bytes) -> bytes:
     from ..common.dpapi import protect_bytes as protect
-    return protect(data, description="Lite Gateway thin secrets")
+    return protect(data, description="SwopWay secrets")
 
 
 def unprotect_bytes(data: bytes) -> bytes:

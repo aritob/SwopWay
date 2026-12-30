@@ -1,5 +1,6 @@
 /runtime/
 /build/
+/SwopWay.exe
 /LiteGateway.exe
 /config/config.thin.yaml
 /config/backups/

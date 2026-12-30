@@ -1,7 +1,7 @@
 ﻿param([switch]$AutoStart, [switch]$RemoveLegacyStartup)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root 'LiteGateway.exe'
+$exe = Join-Path $root 'SwopWay.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw '请先运行 build.ps1。' }
 $startMenu = [Environment]::GetFolderPath('Programs')
 $startup = [Environment]::GetFolderPath('Startup')
@@ -14,10 +14,10 @@ function Write-Shortcut([string]$path) {
     $link.Save()
     Write-Host ("已创建：" + $path)
 }
-Write-Shortcut (Join-Path $startMenu 'Lite Gateway for AI Agent.lnk')
-if ($AutoStart) { Write-Shortcut (Join-Path $startup 'Lite Gateway for AI Agent.lnk') }
+Write-Shortcut (Join-Path $startMenu 'SwopWay.lnk')
+if ($AutoStart) { Write-Shortcut (Join-Path $startup 'SwopWay.lnk') }
 
-$legacy = @('Lite Gateway for Claude Code.lnk', 'Lite Gateway for Codex.lnk', 'Model Provider Switch for Codex.lnk') |
+$legacy = @('Lite Gateway for AI Agent.lnk', 'Lite Gateway for Claude Code.lnk', 'Lite Gateway for Codex.lnk', 'Model Provider Switch for Codex.lnk') |
     ForEach-Object { Join-Path $startup $_ } | Where-Object { Test-Path -LiteralPath $_ }
 foreach ($path in $legacy) { Write-Warning ("检测到旧自启项：" + $path) }
 if ($RemoveLegacyStartup -and $legacy.Count -gt 0) {

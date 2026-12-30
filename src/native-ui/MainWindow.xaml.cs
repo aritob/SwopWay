@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using Windows.Graphics;
 using Windows.UI;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed partial class MainWindow : Window
 {
@@ -343,7 +343,7 @@ public sealed partial class MainWindow : Window
             ClaudeSettingsView.Require(codex.ProviderCount == 1, "Codex filters builtin rows");
             codex.VerifyStatusCardAndProviderDialog();
             OnCodexStatusPush(new UiMessage { Ok = true, CurrentProvider = "openai", GatewayOnline = false });
-            OnCodexStatusPush(new UiMessage { Ok = true, CurrentProvider = "lite_gateway", GatewayOnline = true });
+            OnCodexStatusPush(new UiMessage { Ok = true, CurrentProvider = "swopway", GatewayOnline = true });
             codex.LoadSession(new UiMessage { SessionId = "empty", Rows = [] });
             ClaudeSettingsView.Require(codex.ProviderCount == 0, "Codex empty list");
             codex.VerifyEmptyListState();

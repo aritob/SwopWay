@@ -1,5 +1,5 @@
 <ContentDialog
-    x:Class="ModelProviderSwitch.NativeUi.ProviderEditorDialog"
+    x:Class="SwopWay.NativeUi.ProviderEditorDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Style="{StaticResource DefaultContentDialogStyle}"

@@ -30,8 +30,8 @@ DEFAULT_PRODUCTION_PORT = 4100
 def instance_mutex_name(port: int) -> str:
     port = int(port)
     if port == DEFAULT_PRODUCTION_PORT:
-        return "Local\\LiteGatewayThin"
-    return f"Local\\LiteGatewayThin-{port}"
+        return "Local\\SwopWayClaude"
+    return f"Local\\SwopWayClaude-{port}"
 
 
 class GatewayInstanceLock:
@@ -69,10 +69,10 @@ def configure_logging() -> None:
     console = logging.StreamHandler()
     console.setFormatter(formatter)
 
-    log_root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "logs"
+    log_root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SwopWay" / "logs"
     log_root.mkdir(parents=True, exist_ok=True)
     file_handler = RotatingFileHandler(
-        log_root / "thin-gateway.log",
+        log_root / "claude-gateway.log",
         maxBytes=5 * 1024 * 1024,
         backupCount=3,
         encoding="utf-8",
@@ -90,11 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         type=Path,
-        default=os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG"),
-        required=not bool(os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")),
+        default=os.environ.get("SWOPWAY_CLAUDE_CONFIG") or os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG"),
+        required=not bool(os.environ.get("SWOPWAY_CLAUDE_CONFIG") or os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")),
     )
     parser.add_argument("--port", type=int)
-    parser.add_argument("--runtime-file", type=Path, default=Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "claude-runtime.json")
+    parser.add_argument("--runtime-file", type=Path, default=Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SwopWay" / "claude-runtime.json")
     parser.add_argument("--check", action="store_true", help="validate config and secrets, then exit")
     parser.add_argument("--print-port", action="store_true", help="validate config and print its listen port")
     return parser
@@ -106,7 +106,7 @@ def write_runtime(path: Path, port: int, config: Path, *, instance_id: str = "",
     if not ticks:
         raise OSError("cannot determine process creation time")
     install_root = (Path(sys.executable).resolve().parent.parent.parent if getattr(sys, "frozen", False)
-                    else Path(os.environ.get("LITE_GATEWAY_INSTALL_ROOT", Path.cwd())).resolve())
+                    else Path(os.environ.get("SWOPWAY_INSTALL_ROOT") or os.environ.get("LITE_GATEWAY_INSTALL_ROOT") or Path.cwd()).resolve())
     info = {"pid": os.getpid(), "startTicks": str(ticks), "port": port,
             "configPath": str(config.resolve()), "installRoot": str(install_root)}
     if instance_id:

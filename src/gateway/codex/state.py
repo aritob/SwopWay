@@ -141,7 +141,7 @@ def get_control_pipe_name(state_dir: Path, port: int = 4200) -> str:
     except Exception:
         norm = str(state_dir).lower()
     digest = hashlib.sha256((norm + "|" + str(int(port))).encode("utf-8")).hexdigest()
-    return "lite-gateway-ctrl-" + digest[:16]
+    return "swopway-ctrl-" + digest[:16]
 
 
 def validate_staging_id(staging_id: Any) -> str:
@@ -463,7 +463,7 @@ class ControlPipeServer:
     def start(self) -> None:
         self._init_win32()
         self._first_pipe = self._create_pipe_instance()
-        self._thread = threading.Thread(target=self._serve_loop, name="lite-gateway-pipe", daemon=True)
+        self._thread = threading.Thread(target=self._serve_loop, name="swopway-pipe", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

@@ -13,7 +13,7 @@ server:
   default_anthropic_version: "2023-06-01"
 secrets:
   backend: dpapi
-  file: "%LOCALAPPDATA%/LiteGateway/secrets.dpapi"
+  file: "%LOCALAPPDATA%/SwopWay/secrets.dpapi"
 models:
   claude-test:
     upstream_model: test-model

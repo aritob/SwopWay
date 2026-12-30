@@ -23,7 +23,7 @@ class GatewayInstanceLock:
         if os.name != "nt":
             return True
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        self.handle = kernel32.CreateMutexW(None, False, "Local\\LiteGatewayThin")
+        self.handle = kernel32.CreateMutexW(None, False, "Local\\SwopWayClaude")
         if not self.handle:
             raise OSError("cannot create gateway instance mutex")
         if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
@@ -44,10 +44,10 @@ def configure_logging() -> None:
     console = logging.StreamHandler()
     console.setFormatter(formatter)
 
-    log_root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiteGateway" / "logs"
+    log_root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SwopWay" / "logs"
     log_root.mkdir(parents=True, exist_ok=True)
     file_handler = RotatingFileHandler(
-        log_root / "thin-gateway.log",
+        log_root / "claude-gateway.log",
         maxBytes=5 * 1024 * 1024,
         backupCount=3,
         encoding="utf-8",

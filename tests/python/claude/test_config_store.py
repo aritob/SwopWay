@@ -15,7 +15,7 @@ server:
   default_anthropic_version: "2023-06-01"
 secrets:
   backend: dpapi
-  file: "%LOCALAPPDATA%/LiteGateway/secrets.dpapi"
+  file: "%LOCALAPPDATA%/SwopWay/secrets.dpapi"
 models:
   claude-one:
     upstream_model: one
@@ -31,7 +31,7 @@ class ConfigStoreTests(unittest.TestCase):
         self.path = Path(self.temp.name) / "config.thin.yaml"
         store = self.path.with_suffix(".dpapi")
         write_dpapi_store(store, {"providers": {}, "master_key": "test"})
-        self.path.write_text(CONFIG.replace("%LOCALAPPDATA%/LiteGateway/secrets.dpapi", store.as_posix()), encoding="utf-8")
+        self.path.write_text(CONFIG.replace("%LOCALAPPDATA%/SwopWay/secrets.dpapi", store.as_posix()), encoding="utf-8")
 
     def test_upsert_adds_model_and_backup(self):
         upsert_model(

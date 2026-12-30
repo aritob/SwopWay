@@ -1,11 +1,18 @@
 $ErrorActionPreference = 'Stop'
 $probeMutex = $null; $probeOwned = $false
+$legacyProbe = $null; $legacyOwned = $false
 try {
     $created = $false
-    $probeMutex = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$created)
-    if (-not $created) { throw 'Lite Gateway tray is running (Local\LiteGatewayForAIAgent held); exit the tray before running Verify-OfficialRestore.ps1.' }
+    $probeMutex = New-Object Threading.Mutex($true, 'Local\SwopWay', [ref]$created)
+    if (-not $created) { throw 'SwopWay tray is running (Local\SwopWay held); exit the tray before running Verify-OfficialRestore.ps1.' }
     $probeOwned = $true
+    $legacyCreated = $false
+    $legacyProbe = New-Object Threading.Mutex($true, 'Local\LiteGatewayForAIAgent', [ref]$legacyCreated)
+    if (-not $legacyCreated) { throw 'SwopWay tray is running (Local\LiteGatewayForAIAgent held); exit the tray before running Verify-OfficialRestore.ps1.' }
+    $legacyOwned = $true
 } finally {
+    if ($legacyOwned) { $legacyProbe.ReleaseMutex() }
+    if ($legacyProbe) { $legacyProbe.Dispose() }
     if ($probeOwned) { $probeMutex.ReleaseMutex() }
     if ($probeMutex) { $probeMutex.Dispose() }
 }
@@ -50,7 +57,7 @@ models:
     [IO.File]::WriteAllText($metaPath, '{"appliedId":"fixture","entries":[{"id":"fixture","name":"fixture"}],"extra":"preserve"}', $utf8)
     $auth = Join-Path $codex 'auth.json'; [IO.File]::WriteAllText($auth, '{"fixture":"preserve"}', $utf8)
     $toml = @'
-model_provider = "lite_gateway"
+model_provider = "swopway"
 model = "fixture-model"
 
 [model_providers.external]
@@ -83,7 +90,7 @@ wire_api = "responses"
     [IO.File]::AppendAllText((Join-Path $tray 'claude_ctl.ps1'), "`r`nfunction Get-ClaudeDesktopModeState { return @{ Mode = 'policy'; CanSwitch = `$false; Reason = 'fixture' } }`r`n", $utf8)
     [IO.File]::WriteAllText($entryPath, $entry, $utf8)
     [IO.File]::WriteAllText($metaPath, '{"appliedId":"fixture","entries":[{"id":"fixture","name":"fixture"}]}', $utf8)
-    [IO.File]::WriteAllText($cfg, 'model_provider = "lite_gateway"' + "`r`n" + 'model = "fixture-model"', $utf8)
+    [IO.File]::WriteAllText($cfg, 'model_provider = "swopway"' + "`r`n" + 'model = "fixture-model"', $utf8)
     [IO.File]::WriteAllText((Join-Path $codex '.tray-hot-pending.json'), '{broken', $utf8)
     $beforeMeta = [IO.File]::ReadAllBytes($metaPath); $beforeCfg = [IO.File]::ReadAllBytes($cfg)
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'tools\Restore-OfficialDefaults.ps1') -InstallRoot $fixture -LocalAppData $local -CodexHome $codex -Silent

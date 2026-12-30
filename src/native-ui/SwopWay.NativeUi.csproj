@@ -3,10 +3,10 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
-    <RootNamespace>ModelProviderSwitch.NativeUi</RootNamespace>
-    <AssemblyName>LiteGateway.NativeUi</AssemblyName>
-    <Product>Lite Gateway for AI Agent</Product>
-    <AssemblyTitle>Lite Gateway for AI Agent</AssemblyTitle>
+    <RootNamespace>SwopWay.NativeUi</RootNamespace>
+    <AssemblyName>SwopWay.NativeUi</AssemblyName>
+    <Product>SwopWay</Product>
+    <AssemblyTitle>SwopWay</AssemblyTitle>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <_RepoVersionFile>$(MSBuildThisFileDirectory)..\..\VERSION</_RepoVersionFile>
     <_RepoVersion Condition="Exists('$(_RepoVersionFile)')">$([System.IO.File]::ReadAllText('$(_RepoVersionFile)').Trim())</_RepoVersion>

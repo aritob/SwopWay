@@ -30,25 +30,31 @@ trap {
 $legacyCreated = $false
 $legacyMutex = New-Object System.Threading.Mutex($true, "Local\ModelProviderSwitchForCodex", [ref]$legacyCreated)
 if (-not $legacyCreated) {
-    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Codex 托盘。', 'Lite Gateway for AI Agent') } catch { }
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Codex 托盘。', 'SwopWay') } catch { }
     exit
 }
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, "Local\LiteGatewayForCodex", [ref]$created)
 if (-not $created) {
-    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Codex 托盘。', 'Lite Gateway for AI Agent') } catch { }
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Codex 托盘。', 'SwopWay') } catch { }
     try { $legacyMutex.ReleaseMutex() } catch { }; exit
 }
 $thinCreated = $false
 $thinMutex = New-Object System.Threading.Mutex($true, "Local\LiteGatewayThinTray", [ref]$thinCreated)
 if (-not $thinCreated) {
-    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Claude Code 托盘。', 'Lite Gateway for AI Agent') } catch { }
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Claude Code 托盘。', 'SwopWay') } catch { }
     try { $mutex.ReleaseMutex(); $legacyMutex.ReleaseMutex() } catch { }; exit
 }
 $unifiedCreated = $false
 $unifiedMutex = New-Object System.Threading.Mutex($true, "Local\LiteGatewayForAIAgent", [ref]$unifiedCreated)
-if (-not $unifiedCreated) { try { $thinMutex.ReleaseMutex(); $mutex.ReleaseMutex(); $legacyMutex.ReleaseMutex() } catch { }; exit }
-$script:showSettingsEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\LiteGatewayForAIAgent.ShowSettings')
+if (-not $unifiedCreated) {
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('请先退出旧版 Lite Gateway 托盘。', 'SwopWay') } catch { }
+    try { $thinMutex.ReleaseMutex(); $mutex.ReleaseMutex(); $legacyMutex.ReleaseMutex() } catch { }; exit
+}
+$swopCreated = $false
+$swopMutex = New-Object System.Threading.Mutex($true, "Local\SwopWay", [ref]$swopCreated)
+if (-not $swopCreated) { try { $unifiedMutex.ReleaseMutex(); $thinMutex.ReleaseMutex(); $mutex.ReleaseMutex(); $legacyMutex.ReleaseMutex() } catch { }; exit }
+$script:showSettingsEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\SwopWay.ShowSettings')
 
 Write-TrayLog ("[start] pid=" + $PID + " psver=" + $PSVersionTable.PSVersion)
 
@@ -87,7 +93,7 @@ $script:startupVerifyJob = $null
 $script:startupVerifyTimer = $null
 $script:fakeDesktopObservation = $null
 # 菜单标题、托盘提示、气泡标题共用的显示名
-$script:appName = "Lite Gateway for AI Agent"
+$script:appName = "SwopWay"
 
 # 内置 provider 在 config.toml 里没有 [model_providers.*] 段落，不能当成配置缺失
 $script:builtinProviders = @("openai")
@@ -870,8 +876,8 @@ function Open-CodexBridge([int]$timeoutMs = 3000) {
         }
         $null = Invoke-CodexRpc $bridge "initialize" @{
             clientInfo = @{
-                name = "lite-gateway"
-                title = "Lite Gateway for Codex"
+                name = "swopway"
+                title = "SwopWay"
                 version = "0.1.0"
             }
         } $timeoutMs
@@ -2886,7 +2892,7 @@ function Invoke-SwitchToOfficialMode {
 
 function Invoke-SwitchToApiMode {
     $label = Get-LiteGatewayModeLabel (Get-LiteGatewayModeApiId)
-    if ($script:writeBlocked) { return (New-ModeSwitchResult "Blocked" "WriteBlocked" $label "lite_gateway" "" ("写入已暂停：" + $script:writeBlockedReason)) }
+    if ($script:writeBlocked) { return (New-ModeSwitchResult "Blocked" "WriteBlocked" $label "swopway" "" ("写入已暂停：" + $script:writeBlockedReason)) }
     $cfgSnap = Get-FileSnapshot $cfg
     if (-not [bool]$cfgSnap.Existed) { throw "找不到 config.toml" }
     $text = [string]$cfgSnap.Text
@@ -2895,7 +2901,7 @@ function Invoke-SwitchToApiMode {
     $baseRows = @($pstate.Rows)
     $existingStore = Read-LiteGatewaySecureStore
     if ($existingStore -and [bool]$existingStore.Exists -and -not [bool]$existingStore.Valid) {
-        return (New-ModeSwitchResult "Blocked" "SecureStoreInvalid" $label "lite_gateway" "" ("受保护凭据存储异常，已保留原文件：" + [string]$existingStore.Error))
+        return (New-ModeSwitchResult "Blocked" "SecureStoreInvalid" $label "swopway" "" ("受保护凭据存储异常，已保留原文件：" + [string]$existingStore.Error))
     }
     $rows = @(Get-LiteGatewayRowsForSwitch $baseRows $text $existingStore)
     $curProv = Get-TopLevelValue $text "model_provider"
@@ -2903,11 +2909,11 @@ function Invoke-SwitchToApiMode {
     if ($curProv -eq (Get-LiteGatewayProviderId)) {
         $syncRes = Sync-LiteGatewayRuntimeState
         if (-not [bool]$syncRes.Ok) {
-            return (New-ModeSwitchResult "Blocked" "GatewayOffline" $label "lite_gateway" $curModel ("网关离线：" + [string]$syncRes.Error))
+            return (New-ModeSwitchResult "Blocked" "GatewayOffline" $label "swopway" $curModel ("网关离线：" + [string]$syncRes.Error))
         }
         $script:liteGatewayOffline = $false
         $script:liteGatewayOfflineReason = ""
-        $recRes = New-ModeSwitchResult "AlreadyCurrent" "AlreadyCurrent" $label "lite_gateway" $curModel ""
+        $recRes = New-ModeSwitchResult "AlreadyCurrent" "AlreadyCurrent" $label "swopway" $curModel ""
         $recRes["Recovered"] = [bool]$syncRes.Recovered
         return $recRes
     }
@@ -2973,7 +2979,7 @@ function Invoke-SwitchToApiMode {
             $gatewayStartedPreflight = [bool]$startPre.Started
         }
 
-        $execInit = New-RestartExecutionSnapshot $label "lite_gateway" $targetModel $cfgSnap (Get-LiteGatewayModeApiId)
+        $execInit = New-RestartExecutionSnapshot $label "swopway" $targetModel $cfgSnap (Get-LiteGatewayModeApiId)
         if (-not [bool]$execInit.Ok) {
             if ($gatewayStartedPreflight) { try { $null = Stop-LiteGatewayService ([string]$sync.Store.ControlToken) } catch { } }
             return $execInit.Result
@@ -2981,20 +2987,20 @@ function Invoke-SwitchToApiMode {
         $execution = $execInit.Execution
         if ([bool]$execution.InitiallyRunning) {
             if ($script:testHooks -and $script:testHooks.AfterPreflight) { & $script:testHooks.AfterPreflight }
-            $preCheck = Test-RestartPreStopState $execution $label "lite_gateway" $targetModel
+            $preCheck = Test-RestartPreStopState $execution $label "swopway" $targetModel
             if (-not [bool]$preCheck.Ok) {
                 if ($gatewayStartedPreflight) { try { $null = Stop-LiteGatewayService ([string]$sync.Store.ControlToken) } catch { } }
                 return $preCheck.Result
             }
             if ($script:testHooks -and $script:testHooks.AfterSecondPreflight) { & $script:testHooks.AfterSecondPreflight }
-            $preCheck2 = Test-RestartPreStopState $execution $label "lite_gateway" $targetModel
+            $preCheck2 = Test-RestartPreStopState $execution $label "swopway" $targetModel
             if (-not [bool]$preCheck2.Ok) {
                 if ($gatewayStartedPreflight) { try { $null = Stop-LiteGatewayService ([string]$sync.Store.ControlToken) } catch { } }
                 return $preCheck2.Result
             }
         }
 
-        $stopInfo = Stop-ClientBeforeSwitch $execution $label "lite_gateway" $targetModel
+        $stopInfo = Stop-ClientBeforeSwitch $execution $label "swopway" $targetModel
         $didStop = [bool]$stopInfo.DidStop
         $closeSeconds = [int]$stopInfo.CloseSeconds
 
@@ -3010,9 +3016,9 @@ function Invoke-SwitchToApiMode {
         foreach ($pair in @(
             @{ Name = ".tray-providers.json"; A = $provSnap0; B = $provSnapNow },
             @{ Name = "secure.json"; A = $secureSnap0; B = $secureSnapNow },
-            @{ Name = "lite-gateway-models.json"; A = $projSnap0; B = $projSnapNow },
+            @{ Name = "swopway-models.json"; A = $projSnap0; B = $projSnapNow },
             @{ Name = "active.json"; A = $pointerSnap0; B = $pointerSnapNow },
-            @{ Name = ".tray-lite-gateway.json"; A = $managedSnap0; B = $managedSnapNow }
+            @{ Name = ".tray-swopway.json"; A = $managedSnap0; B = $managedSnapNow }
         )) {
             if (([bool]$pair.A.Existed -ne [bool]$pair.B.Existed) -or ([bool]$pair.A.Existed -and -not (Test-StrEq ([string]$pair.A.Hash) ([string]$pair.B.Hash)))) {
                 throw ($pair.Name + " 在切换期间被外部修改，已中止切换以免覆盖")
@@ -3058,9 +3064,9 @@ function Invoke-SwitchToApiMode {
         $verifyGen = $newGen
         $verify = {
             $back = [IO.File]::ReadAllText($cfgPath)
-            if (-not (Test-TopLevelValue $back "model_provider" "lite_gateway")) { throw "写盘后 model_provider 不是 lite_gateway" }
+            if (-not (Test-TopLevelValue $back "model_provider" "swopway")) { throw "写盘后 model_provider 不是 swopway" }
             if (-not (Test-TopLevelValue $back "model" $verifyTarget)) { throw ("写盘后 model 不是 " + $verifyTarget) }
-            if (-not (Test-ProviderSection $back "lite_gateway")) { throw "写盘后缺少 lite_gateway 提供商段" }
+            if (-not (Test-ProviderSection $back "swopway")) { throw "写盘后缺少 swopway 提供商段" }
             if (-not (Test-Path -LiteralPath $secureOutPath)) { throw "写盘后缺少受保护凭据存储" }
             $backStore = Read-LiteGatewaySecureStore $secureOutPath
             if (-not $backStore.Valid) { throw "写盘后受保护凭据存储不可读" }
@@ -3109,7 +3115,7 @@ function Invoke-SwitchToApiMode {
             if (-not $actErrText.StartsWith("已保存")) { $actErrText = "已保存，网关未生效：" + $actErrText }
             return @{
                 Outcome = "Blocked"; Code = "GatewayActivationFailed"; Mode = "Restart"; Changed = $true
-                Provider = "lite_gateway"; Model = $targetModel; Label = $label
+                Provider = "swopway"; Model = $targetModel; Label = $label
                 Reason = $actErrText
                 Started = $false; StartConfirmed = $false; DidStop = $didStop; CloseSeconds = $closeSeconds
                 ConfigWritten = $true
@@ -3118,7 +3124,7 @@ function Invoke-SwitchToApiMode {
 
         $script:liteGatewayOffline = $false
         $script:liteGatewayOfflineReason = ""
-        return Complete-RestartPostCommit $execution $label "lite_gateway" $targetModel $didStop $closeSeconds "ModeApi" $false
+        return Complete-RestartPostCommit $execution $label "swopway" $targetModel $didStop $closeSeconds "ModeApi" $false
     } catch {
         $origErr = $_
         $errMsg = [string]$origErr.Exception.Message
@@ -3126,14 +3132,14 @@ function Invoke-SwitchToApiMode {
             try { $null = Stop-LiteGatewayService ([string]$sync.Store.ControlToken) } catch { }
         }
         if (-not $committed) {
-            $clientResult = Convert-RestartClientException $origErr $label "lite_gateway" $targetModel
+            $clientResult = Convert-RestartClientException $origErr $label "swopway" $targetModel
             if ($clientResult) { return $clientResult }
         }
         if ($didStop -and -not $script:writeBlocked -and -not (Test-ClientRunning)) {
             try { [void](Start-Codex) } catch { }
         }
         if ($errMsg.StartsWith("本机网关未就绪") -or $errMsg.StartsWith("网关") -or $errMsg.StartsWith("目标模型")) {
-            return (New-ModeSwitchResult "Blocked" "GatewayNotReady" $label "lite_gateway" $targetModel $errMsg)
+            return (New-ModeSwitchResult "Blocked" "GatewayNotReady" $label "swopway" $targetModel $errMsg)
         }
         throw $origErr
     } finally {
@@ -3609,7 +3615,7 @@ function Set-Model([string]$label) {
 }
 
 function Get-UiPrefsPath {
-    return (Join-Path (Join-Path $env:LOCALAPPDATA 'LiteGateway') 'ui-prefs.json')
+    return (Join-Path (Join-Path $env:LOCALAPPDATA 'SwopWay') 'ui-prefs.json')
 }
 
 function Get-UiPrefs {
@@ -3659,17 +3665,17 @@ function Save-UiPrefs($patch) {
 
 function Get-StartupShortcutPath {
     if ($script:startupShortcutPath) { return [string]$script:startupShortcutPath }
-    return (Join-Path ([Environment]::GetFolderPath('Startup')) 'Lite Gateway for AI Agent.lnk')
+    return (Join-Path ([Environment]::GetFolderPath('Startup')) 'SwopWay.lnk')
 }
 
 function Get-StartMenuShortcutPath {
     if ($script:startMenuShortcutPath) { return [string]$script:startMenuShortcutPath }
-    return (Join-Path ([Environment]::GetFolderPath('Programs')) 'Lite Gateway for AI Agent.lnk')
+    return (Join-Path ([Environment]::GetFolderPath('Programs')) 'SwopWay.lnk')
 }
 
 function Get-DesktopShortcutPath {
     if ($script:desktopShortcutPath) { return [string]$script:desktopShortcutPath }
-    return (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Lite Gateway for AI Agent.lnk')
+    return (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SwopWay.lnk')
 }
 
 function New-AppShortcut([string]$target) {
@@ -3700,7 +3706,7 @@ function New-AppShortcut([string]$target) {
     } else {
         $dir = Split-Path -Parent $lnkPath
         if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-        $exe = Join-Path $rootDir 'LiteGateway.exe'
+        $exe = Join-Path $rootDir 'SwopWay.exe'
         $shell = New-Object -ComObject WScript.Shell
         $link = $shell.CreateShortcut($lnkPath)
         $link.TargetPath = $exe
@@ -3738,7 +3744,7 @@ function Set-StartupEnabled([bool]$enabled) {
     } elseif ($enabled) {
         $dir = Split-Path -Parent $lnkPath
         if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-        $exe = Join-Path $rootDir 'LiteGateway.exe'
+        $exe = Join-Path $rootDir 'SwopWay.exe'
         $shell = New-Object -ComObject WScript.Shell
         $link = $shell.CreateShortcut($lnkPath)
         $link.TargetPath = $exe
@@ -3762,7 +3768,19 @@ function Show-TrayBalloon([int]$timeoutMs, [string]$title, [string]$message, [Wi
     try { $script:ni.ShowBalloonTip($timeoutMs, $title, $message, [Windows.Forms.ToolTipIcon]::None) } catch { }
 }
 
-# 所有辅助函数定义完成后再启动/接管网关，供后续托盘提示与菜单读取。
+# 所有辅助函数定义完成后先执行安全无损自动迁移，再启动/接管网关，供后续托盘提示与菜单读取。
+if (-not $script:test) {
+    try {
+        $migData = Invoke-SwopWayDataDirMigration
+        if (-not [bool]$migData.Ok) { Write-TrayLog ('[migrate] Claude 数据目录迁移已跳过：' + [string]$migData.Reason + ' ' + [string]$migData.Error) }
+        elseif ([bool]$migData.Migrated) { Write-TrayLog ('[migrate] Claude 数据目录已安全迁移至 SwopWay，files=' + [string]$migData.CopiedFiles + ' configUpdated=' + [string]$migData.ConfigUpdated) }
+    } catch { Write-TrayLog ('[migrate] Claude 数据目录迁移异常：' + $_.Exception.Message) }
+    try {
+        $migCodex = Invoke-SwopWayCodexMigration
+        if (-not [bool]$migCodex.Ok) { Write-TrayLog ('[migrate] Codex 迁移已跳过：' + [string]$migCodex.Reason + ' ' + [string]$migCodex.Error) }
+        elseif ([bool]$migCodex.Migrated) { Write-TrayLog ('[migrate] Codex 目录已安全迁移至 swopway，configUpgraded=' + [string]$migCodex.ConfigUpgraded + ' reason=' + [string]$migCodex.Reason) }
+    } catch { Write-TrayLog ('[migrate] Codex 迁移异常：' + $_.Exception.Message) }
+}
 $script:liteGatewayStartupResult = Initialize-LiteGatewayAtStartup
 $script:models = Get-ModelsTable
 
@@ -3803,7 +3821,7 @@ if (-not $script:test -and $env:MPSC_NO_MIGRATION_PROMPT -ne "1") {
         if ($legacyCandidates.Count -gt 0) {
             $ans = [System.Windows.Forms.MessageBox]::Show(
                 "检测到旧版 Model Provider Switch for Codex 的自启项或快捷方式。" + [Environment]::NewLine +
-                "是否将其指向 Lite Gateway for Codex？选择否将保持原样。",
+                "是否将其指向 SwopWay？选择否将保持原样。",
                 $script:appName,
                 [System.Windows.Forms.MessageBoxButtons]::YesNo,
                 [System.Windows.Forms.MessageBoxIcon]::Question)
@@ -4270,7 +4288,7 @@ function Get-NativeUiExe {
     if (-not $dir) { $dir = [string]$env:MPSC_NATIVE_UI_DIR }
     if (-not $dir) { $dir = Join-Path $script:appDir "native-ui" }
     if (-not $dir) { return $null }
-    $exe = Join-Path $dir "LiteGateway.NativeUi.exe"
+    $exe = Join-Path $dir "SwopWay.NativeUi.exe"
     if (Test-Path -LiteralPath $exe) { return $exe }
     return $null
 }
@@ -4450,7 +4468,7 @@ function Finalize-ExitTray {
     try { $script:ni.Visible = $false; $script:ni.Dispose() } catch { }
     try { if ($script:showSettingsEvent) { $script:showSettingsEvent.Dispose() } } catch { }
     $script:showSettingsEvent = $null
-    foreach ($held in @($unifiedMutex, $thinMutex, $mutex, $legacyMutex)) { try { $held.ReleaseMutex(); $held.Dispose() } catch { } }
+    foreach ($held in @($swopMutex, $unifiedMutex, $thinMutex, $mutex, $legacyMutex)) { try { $held.ReleaseMutex(); $held.Dispose() } catch { } }
     [System.Windows.Forms.Application]::Exit()
 }
 
@@ -4587,7 +4605,7 @@ function Invoke-NativeMenuCommand($msg) {
 
 function Get-CodexGatewayLogPath {
     $codexDir = if ($script:codexRoot) { $script:codexRoot } else { Resolve-CodexRoot }
-    $dir = Join-Path $codexDir 'lite-gateway'
+    $dir = Join-Path $codexDir 'swopway'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $out = Join-Path $dir 'gateway.out.log'; $err = Join-Path $dir 'gateway.err.log'
     if (-not (Test-Path -LiteralPath $out)) { New-Item -ItemType File -Force -Path $out | Out-Null }
@@ -4603,7 +4621,7 @@ function Complete-NativeUiMessage($msg) {
             if ($lgGatewayDir -and $lgClaudeConfigPath) {
                 $null = Send-NativeUi @{
                     type                 = 'init'
-                    gatewayExe           = (Join-Path $lgGatewayDir 'lite-gateway.exe')
+                    gatewayExe           = (Join-Path $lgGatewayDir 'swopway-gateway.exe')
                     claudeConfigPath     = $lgClaudeConfigPath
                     startupEnabled       = (Get-StartupEnabled)
                     uiTheme              = [string]$prefs.theme
@@ -4679,9 +4697,9 @@ function Complete-NativeUiMessage($msg) {
         }
         "openClaudeLog" {
             try {
-                $claudeLogDir = Join-Path $env:LOCALAPPDATA 'LiteGateway\logs'
+                $claudeLogDir = Join-Path $env:LOCALAPPDATA 'SwopWay\logs'
                 if (-not (Test-Path -LiteralPath $claudeLogDir)) { New-Item -ItemType Directory -Force -Path $claudeLogDir | Out-Null }
-                $logPath = Join-Path $claudeLogDir 'thin-gateway.log'
+                $logPath = Join-Path $claudeLogDir 'claude-gateway.log'
                 if (-not (Test-Path -LiteralPath $logPath)) { New-Item -ItemType File -Force -Path $logPath | Out-Null }
                 Start-Process -FilePath 'notepad.exe' -ArgumentList @('"' + $logPath + '"') | Out-Null
             } catch {

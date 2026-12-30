@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.UI.ViewManagement;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed partial class ProviderEditorDialog : ContentDialog
 {
@@ -488,6 +488,7 @@ public sealed partial class ProviderEditorDialog : ContentDialog
         if (!ProviderIdPattern.IsMatch(providerId))
             return "提供商 ID 仅支持小写字母、数字、下划线和连字符，且须以小写字母或数字开头。";
         if (string.Equals(providerId, "openai", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(providerId, "swopway", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(providerId, "lite_gateway", StringComparison.OrdinalIgnoreCase))
             return $"提供商 ID 不能使用保留名称“{providerId}”。";
         if (existingIds.Contains(providerId))
@@ -640,7 +641,7 @@ public sealed partial class ProviderEditorDialog : ContentDialog
             "ProviderEditorDialog rejects uppercase provider ID");
 
         // Reserved ID blocked
-        IdBox.Text = "lite_gateway";
+        IdBox.Text = "swopway";
         ClaudeSettingsView.Require(ValidateProviderInput() is not null,
             "ProviderEditorDialog rejects reserved ID");
 

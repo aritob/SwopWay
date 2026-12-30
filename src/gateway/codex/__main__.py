@@ -1,4 +1,4 @@
-"""Command line runner for the local Lite Gateway for Codex service.
+"""Command line runner for the local SwopWay Codex gateway service.
 
 Two modes are supported:
   --snapshot <file>    experiment/development route snapshot (raw credentials
@@ -43,7 +43,7 @@ def load_snapshot_file(path: Path):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Lite Gateway for Codex local gateway")
+    parser = argparse.ArgumentParser(description="SwopWay Codex local gateway")
     parser.add_argument("--snapshot", help="path to an experimental route snapshot JSON file")
     parser.add_argument("--state-dir", help="production gateway state directory")
     parser.add_argument("--staging-id", help="optional staging id for preflight-only startup")
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         }
 
     pipe_server = ControlPipeServer(state.state_dir, args.port, pipe_status)
-    server_thread = threading.Thread(target=server.run, name="lite-gateway", daemon=True)
+    server_thread = threading.Thread(target=server.run, name="swopway-codex", daemon=True)
     server_thread.start()
     deadline = time.monotonic() + 15
     while not server.started and server_thread.is_alive() and time.monotonic() < deadline:

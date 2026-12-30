@@ -20,8 +20,8 @@ def _prompt_secret(label: str, *, trim: bool = True) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Manage Lite Gateway DPAPI secrets")
-    parser.add_argument("--config", type=Path, default=os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG"), required=not bool(os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")))
+    parser = argparse.ArgumentParser(description="Manage SwopWay DPAPI secrets")
+    parser.add_argument("--config", type=Path, default=os.environ.get("SWOPWAY_CLAUDE_CONFIG") or os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG"), required=not bool(os.environ.get("SWOPWAY_CLAUDE_CONFIG") or os.environ.get("LITE_GATEWAY_CLAUDE_CONFIG")))
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("list", help="list configured aliases without revealing keys")
     set_provider = subparsers.add_parser("set-provider", help="set or replace one provider key")

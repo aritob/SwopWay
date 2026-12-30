@@ -43,7 +43,7 @@ class UnifiedTests(unittest.TestCase):
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", timeout=20)
 
     def test_dpapi_bytes_description_and_text(self):
-        blob = protect_bytes(b"fictional", "Lite Gateway thin secrets")
+        blob = protect_bytes(b"fictional", "SwopWay secrets")
         self.assertEqual(unprotect_bytes(blob), b"fictional")
         self.assertEqual(unprotect_text(protect_text("fixture-中文")), "fixture-中文")
         with self.assertRaises(ValueError):
@@ -52,12 +52,12 @@ class UnifiedTests(unittest.TestCase):
     def test_sid_and_lock_name_compatibility(self):
         sid = current_user_sid()
         self.assertEqual(sid, get_current_user_sid())
-        name = "Global\\LiteGateway-" + hashlib.sha256((sid + os.path.normcase(str(self.store))).encode()).hexdigest()
+        name = "Global\\SwopWay-" + hashlib.sha256((sid + os.path.normcase(str(self.store))).encode()).hexdigest()
         self.assertEqual(store_mutex_name(self.store), name)
 
     def test_instance_mutex_scoped_by_port(self):
-        self.assertEqual(runner.instance_mutex_name(4100), "Local\\LiteGatewayThin")
-        self.assertEqual(runner.instance_mutex_name(14100), "Local\\LiteGatewayThin-14100")
+        self.assertEqual(runner.instance_mutex_name(4100), "Local\\SwopWayClaude")
+        self.assertEqual(runner.instance_mutex_name(14100), "Local\\SwopWayClaude-14100")
         first = runner.GatewayInstanceLock(14100)
         second = runner.GatewayInstanceLock(14100)
         self.addCleanup(first.release)

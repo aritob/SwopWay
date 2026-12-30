@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
-namespace ModelProviderSwitch.NativeUi;
+namespace SwopWay.NativeUi;
 
 public sealed class MenuEntry
 {

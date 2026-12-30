@@ -11,7 +11,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
-        parser = argparse.ArgumentParser(description="Lite Gateway for AI Agent")
+        parser = argparse.ArgumentParser(description="SwopWay")
         parser.add_argument("command", choices=("claude", "claude-bridge", "claude-secrets", "codex"))
         parser.print_help()
         return 0 if argv else 2
